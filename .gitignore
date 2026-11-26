@@ -39,3 +39,11 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# CRM runtime data (lead PII, sessions, backups) — never commit
+server/crm_private/data/
+server/crm_private/sessions/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+crm_backups/

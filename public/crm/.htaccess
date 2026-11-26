@@ -1,0 +1,12 @@
+DirectoryIndex index.php
+RewriteEngine On
+# Force HTTPS (this folder's rewrite rules replace the root ones)
+RewriteCond %{HTTPS} off
+RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+# Block hidden files
+RewriteRule (^|/)\. - [F,L]
+# Old Next.js CRM page and PIN fallback are retired -> secure panel
+RewriteRule ^(index\.html|index\.txt|admin\.php|__next.*)$ /crm/ [R=302,L]
+<IfModule mod_headers.c>
+  Header always set X-Robots-Tag "noindex, nofollow"
+</IfModule>

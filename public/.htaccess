@@ -1,5 +1,19 @@
 RewriteEngine On
 RewriteBase /
+Options -Indexes
+
+# Hard block (mod_alias is not overridden by nested .htaccess files in out/ or public/)
+RedirectMatch 404 ^/(src|out|public|node_modules|[.]next|[.]git)(/|$)
+
+# ---- Security: block repository, source and dev files (website stays public) ----
+# hidden files/folders (.git, .env, .user.ini, ...) except ACME / AutoSSL checks
+RewriteRule (^|/)\.(?!well-known/) - [F,L]
+# source code, build copies and tooling folders
+RewriteRule ^(src|out|public|node_modules|\.next)(/|$) - [F,L]
+# config / scripts / data / backup files
+RewriteRule \.(py|md|mjs|cjs|lock|sqlite3?|db|sql|bak|old|orig|swp|log|ini|sh|env|dist|yml|yaml)$ - [F,L,NC]
+RewriteRule \.bak - [F,L,NC]
+RewriteRule ^(package(-lock)?\.json|jsconfig\.json|tsconfig\.json|composer\.(json|lock)|error_log)$ - [F,L,NC]
 
 # Allow AutoSSL / Let's Encrypt DCV checks without HTTPS redirect
 RewriteCond %{REQUEST_URI} !^/\.well-known
@@ -14,6 +28,18 @@ RewriteRule ^(.+)/__next\.([^\.]+)\.__PAGE__\.txt$ $1/__next.$2/__PAGE__.txt [L]
 
 # Custom 404 page
 ErrorDocument 404 /404.html
+ErrorDocument 403 /404.html
+
+# ---- Security headers ----
+<IfModule mod_headers.c>
+  Header always set Strict-Transport-Security "max-age=31536000"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set X-Frame-Options "SAMEORIGIN"
+  Header always set Referrer-Policy "strict-origin-when-cross-origin"
+  Header always set Permissions-Policy "geolocation=(self), camera=(), microphone=(), payment=(), usb=(), interest-cohort=()"
+  Header always unset X-Powered-By
+  Header unset X-Powered-By
+</IfModule>
 
 # Enable Gzip Compression for fast loading
 <IfModule mod_deflate.c>
@@ -32,4 +58,5 @@ ErrorDocument 404 /404.html
   ExpiresByType application/javascript "access plus 1 month"
   ExpiresByType font/woff2 "access plus 1 year"
 </IfModule>
+
 
