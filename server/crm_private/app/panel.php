@@ -223,7 +223,7 @@ function lead_filters_from_get(): array
     return [
         'view' => q('view', 'inbox'), 'q' => q('q'), 'status' => q('status'), 'category' => q('category'),
         'priority' => q('priority'), 'from' => q('from'), 'to' => q('to'), 'suspect' => q('suspect'),
-        'sort' => q('sort'), 'per' => q('per'),
+        'sort' => q('sort'), 'per' => q('per'), 'temp' => q('temp'),
     ];
 }
 function lead_where(array $f): array
@@ -245,6 +245,10 @@ function lead_where(array $f): array
     if (($c = $f['category'] ?? '') !== '') {
         $w[] = 'category = :cat';
         $p[':cat'] = $c;
+    }
+    if (in_array($f['temp'] ?? '', ['hot', 'warm', 'cold'], true)) {
+        $w[] = 'lead_temp = :temp';
+        $p[':temp'] = $f['temp'];
     }
     if (($pr = $f['priority'] ?? '') !== '' && isset(PRIORITIES[$pr])) {
         $w[] = 'priority = :pri';
@@ -274,6 +278,7 @@ function lead_where(array $f): array
         'followup' => "CASE WHEN follow_up_date = '' THEN 1 ELSE 0 END, follow_up_date ASC, id DESC",
         'priority' => "CASE priority WHEN 'hot' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, id DESC",
         'score' => 'spam_score DESC, id DESC',
+        'hot' => "CASE WHEN lead_temp = '' THEN 1 ELSE 0 END, lead_score DESC, id DESC",
     ];
     $sort = $f['sort'] ?? '';
     if (!isset($sorts[$sort])) {
@@ -299,8 +304,8 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=6"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=6"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=7"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=7"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
@@ -338,7 +343,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=6"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=7"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -348,11 +353,12 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=6"></script></body></html>';
+        . '<script src="assets/panel.js?v=7"></script></body></html>';
 }
 
 require __DIR__ . '/features.php';
 require __DIR__ . '/ai_admin.php';
+require_once __DIR__ . '/../lib/scoring.php';
 
 // ================================================================ ROUTER
 $p = q('p', 'dashboard');
@@ -939,12 +945,14 @@ if ($p === 'dashboard') {
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'booked'])) . '"><span>Booked</span><b>' . $k['booked'] . '</b><small>' . $conv . '% conversion · ' . inr($k['won']) . '</small></a>'
         . '<div class="kpi"><span>Open pipeline</span><b>' . inr($k['pipeline']) . '</b><small>contacted → negotiation</small></div>'
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'followups'])) . '"><span>Follow-ups due</span><b>' . $k['due'] . '</b><small>today or overdue</small></a>'
+        . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'all', 'temp' => 'hot', 'sort' => 'hot'])) . '"><span>🔥 Hot leads</span><b>' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'hot'") . '</b><small>' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'warm'") . ' warm · act on these first</small></a>'
         . dash_money_kpis()
         . ai_dash_kpi()
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'leads', 'view' => 'spam'])) . '"><span>Junk blocked</span><b>' . $k['spam30'] . '</b><small>last 30 days</small></a>'
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'settings'])) . '#whatsapp"><span>WhatsApp</span><b>' . (wa_configured() ? '✓ On' : 'Off') . '</b><small>' . (wa_configured() ? (int)scalar("SELECT COUNT(*) FROM wa_log WHERE ok = 1 AND created_at >= :t", [':t' => today() . ' 00:00:00']) . ' sent today' : 'add API key in Settings') . '</small></a>'
         . '</div>'
         . '<div class="card"><div class="card-head"><h2>Leads per day · last 30 days</h2><span class="legend"><i class="lg-real"></i>Real <i class="lg-spam"></i>Spam</span></div>' . $svg . '</div>'
+        . dash_hot_card()
         . '<div class="grid2">'
         . '<div class="card"><h2>Pipeline by status</h2><ul class="barlist">' . $stHtml . '</ul></div>'
         . '<div class="card"><h2>Top categories</h2><ul class="barlist">' . ($catHtml ?: '<li class="muted">No leads yet</li>') . '</ul></div>'
@@ -987,13 +995,14 @@ if ($p === 'leads') {
     }
     $catOpts = [];
     foreach (rows("SELECT DISTINCT category FROM inquiries WHERE category <> '' ORDER BY category") as $c) $catOpts[$c['category']] = $c['category'];
-    $sortOpts = ['new' => 'Newest first', 'old' => 'Oldest first', 'event' => 'Event date', 'followup' => 'Follow-up date', 'priority' => 'Priority', 'score' => 'Junk score'];
+    $sortOpts = ['new' => 'Newest first', 'hot' => '🔥 Hottest first', 'old' => 'Oldest first', 'event' => 'Event date', 'followup' => 'Follow-up date', 'priority' => 'Priority', 'score' => 'Junk score'];
 
     $filters = '<form class="filters" method="get" action="./"><input type="hidden" name="p" value="leads"><input type="hidden" name="view" value="' . h($view) . '">'
         . '<input type="search" name="q" value="' . h($f['q']) . '" placeholder="Search name, phone, email, city, message…">'
         . '<select name="status" data-autosubmit>' . select_opts(LEAD_STATUSES, $f['status'], 'Any status') . '</select>'
         . '<select name="category" data-autosubmit>' . select_opts($catOpts, $f['category'], 'Any category') . '</select>'
         . '<select name="priority" data-autosubmit>' . select_opts(PRIORITIES, $f['priority'], 'Any priority') . '</select>'
+        . '<select name="temp" data-autosubmit>' . select_opts(SCORE_TEMPS, $f['temp'], 'Any temperature') . '</select>'
         . '<label class="inline">From <input type="date" name="from" value="' . h($f['from']) . '"></label>'
         . '<label class="inline">To <input type="date" name="to" value="' . h($f['to']) . '"></label>'
         . '<select name="sort" data-autosubmit>' . select_opts($sortOpts, $f['sort'] ?: ($view === 'followups' ? 'followup' : 'new')) . '</select>'
@@ -1028,7 +1037,7 @@ if ($p === 'leads') {
         $phone = (string)$r['phone'];
         $tr .= '<tr data-href="' . $link . '"><td class="cb"><input type="checkbox" name="ids[]" value="' . (int)$r['id'] . '" form="bulk" aria-label="Select lead ' . (int)$r['id'] . '"></td>'
             . '<td class="muted tiny">#' . (int)$r['id'] . '<br>' . h(ago((string)$r['created_at'])) . '</td>'
-            . '<td><a class="lead-name" href="' . $link . '">' . h($r['name'] ?: 'Unnamed') . '</a> ' . priority_pill((string)$r['priority']) . ' ' . $flags . '<div class="tiny muted">' . h($r['city']) . '</div></td>'
+            . '<td><a class="lead-name" href="' . $link . '">' . h($r['name'] ?: 'Unnamed') . '</a> ' . temp_badge((string)$r['lead_temp'], (int)$r['lead_score']) . ' ' . priority_pill((string)$r['priority']) . ' ' . $flags . '<div class="tiny muted">' . h($r['city']) . '</div></td>'
             . '<td class="tiny">' . ($phone !== '' ? '<a href="tel:' . h(preg_replace('/[^\d+]/', '', $phone)) . '">' . h($phone) . '</a>' : '') . '<br><span class="muted">' . h($r['email']) . '</span></td>'
             . '<td class="tiny">' . h($r['category']) . '<div class="muted">' . h($r['source']) . '</div></td>'
             . '<td class="tiny">' . h(fmt_d((string)$r['event_date'])) . $fuCell . '</td>'
@@ -1067,6 +1076,10 @@ if ($p === 'leads') {
 if ($p === 'lead') {
     $id = (int)q('id');
     $L = rows('SELECT * FROM inquiries WHERE id = :id', [':id' => $id])[0] ?? null;
+    if ($L && (int)$L['score_dirty'] === 1) {
+        score_lead($id, false); // instant rule update; AI opinion refreshes on the next scoring run
+        $L = rows('SELECT * FROM inquiries WHERE id = :id', [':id' => $id])[0] ?? null;
+    }
     if (!$L) {
         http_response_code(404);
         layout('Not found', '<div class="card empty">Lead #' . $id . ' not found. <a href="./?p=leads">Back to inbox</a></div>', 'leads', $user);
@@ -1149,6 +1162,7 @@ if ($p === 'lead') {
         . lead_wa_card($L, $backField)
         . lead_payments_card($L, $backField, $user)
         . $junk . '</div><div>'
+        . lead_score_card($L, $backField)
         . '<div class="card"><h2>Update lead</h2><form method="post" action="./" class="stack">' . csrf_field() . $backField . '<input type="hidden" name="do" value="lead_update"><input type="hidden" name="id" value="' . $id . '">'
         . '<div class="row2"><label>Status<select name="status">' . select_opts(LEAD_STATUSES, (string)$L['status']) . '</select></label><label>Priority<select name="priority">' . select_opts(PRIORITIES, (string)$L['priority'] ?: 'normal') . '</select></label></div>'
         . '<div class="row2"><label>Follow-up date<input type="date" name="follow_up_date" value="' . h($L['follow_up_date']) . '"></label><label>Deal value (₹)<input type="number" name="deal_value" min="0" step="1" value="' . h((float)$L['deal_value'] > 0 ? (string)(0 + $L['deal_value']) : '') . '" placeholder="0"></label></div>'

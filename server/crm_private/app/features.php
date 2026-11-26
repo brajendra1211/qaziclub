@@ -12,7 +12,7 @@ const BOARD_COLUMNS = ['new', 'contacted', 'follow_up', 'negotiation', 'booked']
 const ADMIN_ACTIONS = [
     'hero_save', 'hero_upload', 'settings_save', 'block_add', 'block_remove', 'rescore_all', 'purge_spam', 'backup_now',
     'test_email', 'lead_block', 'wa_settings_save', 'wa_test', 'wa_test_send', 'snippet_add', 'snippet_delete',
-    'payment_delete', 'user_add', 'user_update', 'user_reset_pw', 'user_delete',
+    'payment_delete', 'user_add', 'user_update', 'user_reset_pw', 'user_delete', 'score_all',
 ];
 const ADMIN_PAGES = ['website', 'settings', 'reports', 'team', 'export', 'ai'];
 
@@ -184,6 +184,30 @@ function feat_post(string $do, array $user, string $actor): void
     $pdo = db();
     $uid = (int)$user['id'];
     switch ($do) {
+
+        case 'lead_rescore_ai': {
+            $id = (int)pv('id');
+            $r = score_lead($id, true);
+            if (!$r) {
+                flash('error', 'Only open leads (New → Negotiation) are scored.');
+            } else {
+                flash('ok', 'Lead score: ' . strtoupper($r['temp']) . ' ' . $r['score'] . '/100' . ($r['ai'] !== null ? ' (AI ' . $r['ai'] . ', rules ' . $r['rule'] . ')' : ' (rules only — AI unavailable or daily limit reached)') . '.');
+            }
+            redirect(back_url());
+        }
+
+        case 'score_all': {
+            $ids = array_column(rows("SELECT id FROM inquiries WHERE is_deleted = 0 AND status IN ('new','contacted','follow_up','negotiation') ORDER BY id DESC LIMIT 60"), 'id');
+            $n = 0;
+            $ai = 0;
+            foreach ($ids as $lid) {
+                $r = score_lead((int)$lid, true);
+                if ($r) { $n++; if ($r['ai'] !== null) $ai++; }
+            }
+            audit($actor, 'score_all', "$n leads, $ai by AI");
+            flash('ok', "Scored $n open lead(s) — $ai with AI. 🔥 Hot: " . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'hot'") . ', 🌤 Warm: ' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'warm'") . ', ❄ Cold: ' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'cold'") . '.');
+            redirect(back_url());
+        }
 
         case 'wa_send': {
             $id = (int)pv('id');
@@ -628,11 +652,11 @@ function page_board(array $user): void
         $n = (int)scalar('SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND status = :s', [':s' => $s]);
         $sum = (float)scalar('SELECT COALESCE(SUM(deal_value), 0) FROM inquiries WHERE is_deleted = 0 AND status = :s', [':s' => $s]);
         $cards = '';
-        foreach (rows("SELECT id, name, category, event_date, deal_value, priority, city FROM inquiries WHERE is_deleted = 0 AND status = :s
-            ORDER BY CASE priority WHEN 'hot' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, id DESC LIMIT 80", [':s' => $s]) as $r) {
+        foreach (rows("SELECT id, name, category, event_date, deal_value, priority, city, lead_temp, lead_score FROM inquiries WHERE is_deleted = 0 AND status = :s
+            ORDER BY lead_score DESC, CASE priority WHEN 'hot' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END, id DESC LIMIT 80", [':s' => $s]) as $r) {
             $move = '';
             foreach (LEAD_STATUSES as $k => $v) if ($k !== 'spam') $move .= '<option value="' . $k . '"' . ($k === $s ? ' selected' : '') . '>' . h($v) . '</option>';
-            $cards .= '<article class="kcard" draggable="true" data-id="' . (int)$r['id'] . '"><a class="kname" href="' . h(url(['p' => 'lead', 'id' => $r['id']])) . '">' . h($r['name'] ?: 'Unnamed') . '</a> ' . priority_pill((string)$r['priority'])
+            $cards .= '<article class="kcard" draggable="true" data-id="' . (int)$r['id'] . '"><a class="kname" href="' . h(url(['p' => 'lead', 'id' => $r['id']])) . '">' . h($r['name'] ?: 'Unnamed') . '</a> ' . temp_badge((string)$r['lead_temp'], (int)$r['lead_score']) . ' ' . priority_pill((string)$r['priority'])
                 . '<div class="tiny muted">' . h($r['category']) . ($r['city'] ? ' · ' . h($r['city']) : '') . '</div>'
                 . '<div class="kmeta"><span class="tiny">' . ((string)$r['event_date'] !== '' ? '📅 ' . h(fmt_d((string)$r['event_date'])) : '') . '</span><b class="tiny">' . ((float)$r['deal_value'] > 0 ? inr($r['deal_value']) : '') . '</b></div>'
                 . '<select class="kmove" data-id="' . (int)$r['id'] . '" aria-label="Move lead">' . $move . '</select></article>';
@@ -756,7 +780,7 @@ function page_quote(array $user): void
     $termsHtml = implode('', array_map(fn($t) => '<li>' . h($t) . '</li>', array_filter(array_map('trim', explode("\n", $terms)))));
     audit((string)$user['username'], 'quote_view', 'lead #' . $id);
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
-        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=6"></head><body class="quote-body">'
+        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=7"></head><body class="quote-body">'
         . '<form class="quote-tools no-print" method="get" action="./"><input type="hidden" name="p" value="quote"><input type="hidden" name="id" value="' . $id . '">'
         . '<a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'lead', 'id' => $id])) . '">← Lead</a>'
         . '<label>Fee (₹)<input type="number" name="fee" min="0" step="1" value="' . h((string)(int)$fee) . '"></label>'
@@ -777,7 +801,7 @@ function page_quote(array $user): void
         . '<tr class="q-bal"><td>Balance' . ($paid > 0 ? ' due' : ' before performance') . '</td><td class="r">' . ($fee > 0 ? (inr(max(0, $fee - max($paid, $advAmt))) === '—' ? '₹0' : inr(max(0, $fee - max($paid, $advAmt)))) : '—') . '</td></tr></tfoot></table>'
         . '<section class="q-terms"><h4>Terms</h4><ol>' . $termsHtml . '</ol></section>'
         . '<footer class="q-foot"><div>For Qazi Touqeer Management<br><br><br>Authorised signatory</div><div>Accepted by client<br><br><br>Name, signature &amp; date</div></footer></main>'
-        . '<script src="assets/panel.js?v=6"></script></body></html>';
+        . '<script src="assets/panel.js?v=7"></script></body></html>';
 }
 
 // ================================================================= Settings: WhatsApp + quick replies
@@ -881,4 +905,50 @@ function page_team(array $user): void
         . '<select name="role">' . select_opts(['staff' => 'Staff', 'admin' => 'Admin'], 'staff') . '</select><button class="btn btn-gold btn-sm">Create user</button></form></div>'
         . '<div class="card"><h2>Users</h2><div class="table-wrap"><table><thead><tr><th>User</th><th colspan="4">Details</th><th></th></tr></thead><tbody>' . $tr . '</tbody></table></div></div>';
     layout('Team', $body, 'team', $user);
+}
+
+// ================================================================= Lead scoring UI
+function lead_score_card(array $L, string $backField): string
+{
+    $id = (int)$L['id'];
+    $open = in_array($L['status'], SCORE_OPEN_STATUSES, true) && !(int)$L['is_deleted'];
+    if (!$open) {
+        return '<div class="card score-card"><h2>Lead score</h2><p class="muted tiny">Scoring applies to open leads (New → Negotiation). This lead is ' . h(LEAD_STATUSES[$L['status']] ?? $L['status']) . '.</p></div>';
+    }
+    $temp = (string)$L['lead_temp'];
+    $score = (int)$L['lead_score'];
+    $parts = json_decode((string)$L['score_parts'], true) ?: [];
+    $rule = (int)($parts['rule'] ?? $score);
+    $rows = '';
+    foreach ((array)($parts['parts'] ?? []) as $k => $v) {
+        $rows .= '<li><span>' . h($k) . '</span><b class="' . ($v >= 0 ? 'txt-ok' : 'txt-danger') . '">' . ($v > 0 ? '+' : '') . (int)$v . '</b></li>';
+    }
+    $aiLine = (int)$L['ai_score'] >= 0 && (string)$L['ai_scored_at'] !== ''
+        ? 'AI ' . (int)$L['ai_score'] . ' · rules ' . $rule . ' · AI checked ' . ago((string)$L['ai_scored_at'])
+        : 'Rules ' . $rule . ' · AI opinion pending';
+    return '<div class="card score-card temp-card-' . h($temp ?: 'none') . '"><div class="card-head"><h2>Lead score</h2>'
+        . '<form method="post" action="./">' . csrf_field() . $backField . '<input type="hidden" name="do" value="lead_rescore_ai"><input type="hidden" name="id" value="' . $id . '"><button class="btn btn-ghost btn-sm">↻ Re-score</button></form></div>'
+        . '<div class="score-big"><b>' . $score . '</b><span>/100</span> ' . temp_badge($temp, $score) . '</div>'
+        . '<div class="tiny muted">' . h($aiLine) . '</div>'
+        . ((string)$L['score_reason'] !== '' ? '<p class="score-why">' . h($L['score_reason']) . '</p>' : '')
+        . ((string)$L['score_next'] !== '' ? '<p class="score-next">👉 <b>Next:</b> ' . h($L['score_next']) . '</p>' : '')
+        . ($rows ? '<details><summary class="tiny">How the rules scored it</summary><ul class="score-parts">' . $rows . '</ul></details>' : '')
+        . '</div>';
+}
+
+function dash_hot_card(): string
+{
+    $list = rows("SELECT id, name, category, event_date, city, lead_score, lead_temp, score_next, status FROM inquiries
+        WHERE is_deleted = 0 AND lead_temp IN ('hot','warm') ORDER BY lead_score DESC, id DESC LIMIT 6");
+    $li = '';
+    foreach ($list as $r) {
+        $li .= '<li><a href="' . h(url(['p' => 'lead', 'id' => $r['id']])) . '"><span class="score-chip temp-' . h($r['lead_temp']) . '">' . (int)$r['lead_score'] . '</span><span><b>' . h($r['name'] ?: 'Unnamed') . '</b> ' . status_pill((string)$r['status'])
+            . '<br><span class="muted tiny">' . h($r['category']) . ($r['event_date'] ? ' · ' . h(fmt_d((string)$r['event_date'])) : '') . ($r['city'] ? ' · ' . h($r['city']) : '') . '</span>'
+            . ($r['score_next'] ? '<br><span class="tiny">👉 ' . h(mb_substr((string)$r['score_next'], 0, 110)) . '</span>' : '') . '</span>' . temp_badge((string)$r['lead_temp'], (int)$r['lead_score']) . '</a></li>';
+    }
+    $admin = is_admin($GLOBALS['user'] ?? null);
+    return '<div class="card"><div class="card-head"><h2>🔥 Hottest leads — act on these first</h2><div class="btn-row">'
+        . '<a class="tiny" href="' . h(url(['p' => 'leads', 'view' => 'all', 'sort' => 'hot'])) . '">All by score →</a>'
+        . ($admin ? '<form method="post" action="./" data-confirm="Score all open leads now (uses a little AI)?">' . csrf_field() . '<input type="hidden" name="back" value="./"><input type="hidden" name="do" value="score_all"><button class="btn btn-ghost btn-sm">↻ Score all</button></form>' : '')
+        . '</div></div><ul class="mini-list">' . ($li ?: '<li class="muted empty">No hot or warm leads yet — scores appear as leads are checked.</li>') . '</ul></div>';
 }

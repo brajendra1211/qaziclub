@@ -416,3 +416,18 @@ dl.info-tight{grid-template-columns:110px 1fr;gap:7px 10px;font-size:13px}
 .wrap{word-break:break-all}
 .summary .pre{font-size:13.5px;line-height:1.6}
 @media (max-width:1100px){.chat-grid{grid-template-columns:1fr}}
+
+/* ===================== v5: lead scoring ===================== */
+.temp-hot{background:#FFE3D6;color:#C2410C}
+.temp-warm{background:#FFF3CC;color:#9A6B00}
+.temp-cold{background:#E3EEF9;color:#2D6CB5}
+.score-card .score-big{display:flex;align-items:baseline;gap:6px;margin:2px 0 4px}
+.score-card .score-big b{font-size:40px;line-height:1;font-weight:900}
+.score-card .score-big span{color:var(--mute);font-weight:700}
+.temp-card-hot{border-color:#F7B999;box-shadow:0 0 0 3px #FFE3D6}
+.temp-card-warm{border-color:#F2D47A}
+.score-why{margin:8px 0 4px}
+.score-next{background:var(--gold-soft);border-radius:8px;padding:8px 10px;margin:6px 0}
+.score-parts{list-style:none;padding:0;margin:8px 0 0;font-size:12.5px}
+.score-parts li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line2)}
+.score-chip{min-width:42px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:900}

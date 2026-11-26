@@ -12,6 +12,7 @@ require '/home/qaziclub/crm_private/lib/spam.php';
 require '/home/qaziclub/crm_private/lib/mail.php';
 require '/home/qaziclub/crm_private/lib/whatsapp.php';
 require '/home/qaziclub/crm_private/lib/track.php';
+require '/home/qaziclub/crm_private/lib/scoring.php';
 
 $allowedOrigins = ['https://qaziclub.com', 'https://www.qaziclub.com'];
 $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
@@ -166,6 +167,7 @@ try {
             send_lead_notification($L + ['spam_score' => $score], $id);
         }
         wa_notify_new_lead($L + ['spam_score' => $score], $id);
+        score_lead($id, true); // Hot / Warm / Cold (rules + AI), alerts the team when Hot
     }
     exit;
 } catch (Throwable $e) {

@@ -725,6 +725,8 @@ function ai_notify_lead(array $L, int $id, int $score): void
     try {
         if (setting('notify_mode') !== 'off') send_lead_notification($L + ['spam_score' => $score], $id);
         wa_notify_new_lead($L + ['spam_score' => $score], $id, false);
+        require_once __DIR__ . '/scoring.php';
+        score_lead($id, true); // Hot / Warm / Cold for chat leads too
     } catch (\Throwable $e) {
         error_log('[qazi-ai] notify: ' . $e->getMessage());
     }

@@ -61,6 +61,7 @@ const DEFAULT_SETTINGS = [
     'ai_rules'           => "Never quote a fixed fee or price range; say the team shares a tailored quote after understanding the event.\nNever promise a date is confirmed; availability is indicative until the team confirms and an advance is received.\nFans who just want to say hi are welcome — be warm, share social links, but don't push a booking.",
     'ai_contact_whatsapp'=> '',
     'chat_takeback_secs' => '60',            // AI answers if the team hasn't replied within this many seconds (0 = never)
+    'score_ai_daily_cap' => '150',           // max AI lead-scoring calls per day (rules always run)
     'ai_daily_cap'       => '400',
     'ai_session_cap'     => '30',
     'ai_site_knowledge'  => '',
@@ -101,6 +102,27 @@ function migrate(PDO $pdo): void
     if ($v < 4) {
         migrate_v4($pdo);
     }
+    if ($v < 5) {
+        migrate_v5($pdo);
+    }
+}
+
+/** v5: lead scoring (Hot / Warm / Cold). */
+function migrate_v5(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $cols = array_column($pdo->query('PRAGMA table_info(inquiries)')->fetchAll(), 'name');
+    foreach ([
+        'lead_score' => 'INTEGER DEFAULT 0', 'lead_temp' => "TEXT DEFAULT ''", 'score_reason' => "TEXT DEFAULT ''", 'score_next' => "TEXT DEFAULT ''",
+        'score_parts' => "TEXT DEFAULT ''", 'scored_at' => "TEXT DEFAULT ''", 'ai_score' => 'INTEGER DEFAULT -1', 'ai_scored_at' => "TEXT DEFAULT ''",
+        'score_dirty' => 'INTEGER DEFAULT 1',
+    ] as $c => $def) {
+        if (!in_array($c, $cols, true)) $pdo->exec("ALTER TABLE inquiries ADD COLUMN $c $def");
+    }
+    $pdo->exec('CREATE INDEX IF NOT EXISTS ix_inq_score ON inquiries(lead_score)');
+    $pdo->exec('CREATE INDEX IF NOT EXISTS ix_inq_dirty ON inquiries(score_dirty)');
+    $pdo->exec('PRAGMA user_version = 5');
+    $pdo->commit();
 }
 
 /** v4: full visitor tracing, AI/human hand-off timing, lead geo/device. */
@@ -335,6 +357,12 @@ function log_activity(int $leadId, string $actor, string $type, string $body): v
 {
     $st = db()->prepare('INSERT INTO activity (lead_id, created_at, actor, type, body) VALUES (:l, :t, :a, :ty, :b)');
     $st->execute([':l' => $leadId, ':t' => now(), ':a' => $actor, ':ty' => $type, ':b' => mb_substr($body, 0, 5000)]);
+    // any change on a lead → re-score it (rules instantly on view, AI on the next scoring run)
+    try {
+        db()->prepare('UPDATE inquiries SET score_dirty = 1 WHERE id = :l')->execute([':l' => $leadId]);
+    } catch (Throwable $e) {
+        // column may not exist before the v5 migration runs
+    }
 }
 
 function hero_read(): array
