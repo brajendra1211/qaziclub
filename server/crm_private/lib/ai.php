@@ -12,6 +12,7 @@ require_once CRM_ROOT . '/vendor/autoload.php';
 require_once __DIR__ . '/spam.php';
 require_once __DIR__ . '/mail.php';
 require_once __DIR__ . '/whatsapp.php';
+require_once __DIR__ . '/track.php';
 
 const AI_MODELS = [
     'claude-sonnet-5-5' => 'Claude Sonnet 5.5 — fast, great quality, half the cost (recommended)',
@@ -280,12 +281,50 @@ function chat_session_by_token(string $token): ?array
 
 function chat_session_create(string $token, array $ctx, bool $test = false): array
 {
-    db()->prepare('INSERT INTO chat_sessions (token_hash, created_at, last_at, ip, user_agent, page, is_test, system_snapshot)
-        VALUES (:h, :t, :t, :ip, :ua, :pg, :x, :s)')->execute([
-        ':h' => hash('sha256', $token), ':t' => now(), ':ip' => $ctx['ip'] ?? '', ':ua' => mb_substr((string)($ctx['ua'] ?? ''), 0, 300),
+    $ip = (string)($ctx['ip'] ?? '');
+    $ua = mb_substr((string)($ctx['ua'] ?? ''), 0, 400);
+    $geo = geo_lookup($ip);
+    $dev = ua_parse($ua);
+    $client = is_array($ctx['client'] ?? null) ? $ctx['client'] : [];
+    db()->prepare('INSERT INTO chat_sessions (token_hash, created_at, last_at, last_seen, ip, user_agent, page, is_test, system_snapshot,
+            visitor_id, visits, geo, device, client, pages, is_datacenter)
+        VALUES (:h, :t, :t, :t, :ip, :ua, :pg, :x, :s, :vid, :vis, :geo, :dev, :cl, :pages, :dc)')->execute([
+        ':h' => hash('sha256', $token), ':t' => now(), ':ip' => $ip, ':ua' => $ua,
         ':pg' => mb_substr((string)($ctx['page'] ?? ''), 0, 200), ':x' => $test ? 1 : 0, ':s' => ai_system_for_new_session(),
+        ':vid' => preg_match('/^[a-f0-9]{16,40}$/', (string)($client['vid'] ?? '')) ? $client['vid'] : '',
+        ':vis' => max(1, min(9999, (int)($client['visits'] ?? 1))),
+        ':geo' => json_encode($geo, JSON_UNESCAPED_UNICODE), ':dev' => json_encode($dev, JSON_UNESCAPED_UNICODE),
+        ':cl' => json_encode(array_diff_key($client, ['trail' => 1]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ':pages' => json_encode(array_slice((array)($client['trail'] ?? []), -30), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        ':dc' => (int)$geo['datacenter'],
     ]);
-    return chat_session_by_token($token);
+    $s = chat_session_by_token($token);
+    chat_event((int)$s['id'], 'chat_started', ['page' => $ctx['page'] ?? '']);
+    return $s;
+}
+
+function chat_event(int $sid, string $type, array $data = []): void
+{
+    db()->prepare('INSERT INTO chat_events (session_id, created_at, type, data) VALUES (:s, :t, :ty, :d)')
+        ->execute([':s' => $sid, ':t' => now(), ':ty' => mb_substr($type, 0, 40), ':d' => json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)]);
+}
+
+/** Merge the visitor's latest page trail (sent by the widget) into the session. */
+function chat_update_trail(array &$sess, array $trail, string $page): void
+{
+    $cur = json_decode((string)$sess['pages'], true) ?: [];
+    $seen = [];
+    foreach ($cur as $x) $seen[($x['p'] ?? '') . '|' . ($x['t'] ?? '')] = true;
+    foreach (array_slice($trail, -30) as $x) {
+        if (!is_array($x)) continue;
+        $p = mb_substr((string)($x['p'] ?? ''), 0, 200);
+        $t = preg_match('/^\d{4}-\d{2}-\d{2}T[\d:.]+Z?$/', (string)($x['t'] ?? '')) ? (string)$x['t'] : '';
+        if ($p === '' || $t === '' || isset($seen["$p|$t"])) continue;
+        $cur[] = ['p' => $p, 't' => $t];
+        $seen["$p|$t"] = true;
+    }
+    usort($cur, fn($a, $b) => strcmp((string)$a['t'], (string)$b['t']));
+    chat_session_set($sess, ['pages' => json_encode(array_slice($cur, -40), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), 'page' => mb_substr($page, 0, 200) ?: (string)$sess['page'], 'last_seen' => now()]);
 }
 
 function chat_add_message(int $sid, string $role, string $body, string $actor = '', string $meta = ''): int
@@ -321,16 +360,27 @@ function chat_session_set(array &$sess, array $fields): void
  * Run one visitor turn through Claude. Returns ['reply' => string, 'ok' => bool].
  * $userText is already validated. Appends to the session's history (append-only).
  */
-function ai_run_turn(array &$sess, string $userText): array
+function ai_run_turn(array &$sess, ?string $userText): array
 {
-    $first = (int)$sess['user_msgs'] <= 1 && (json_decode((string)$sess['api_history'], true) ?: []) === [];
-    $content = $first
-        ? '[Visitor context — page: ' . ($sess['page'] ?: '/') . ', device: ' . (preg_match('/mobile|android|iphone/i', (string)$sess['user_agent']) ? 'mobile' : 'desktop') . "]\n\n" . $userText
-        : $userText;
     $history = json_decode((string)$sess['api_history'], true) ?: [];
     $messages = $history;
-    $messages[] = ['role' => 'user', 'content' => $content];
-    $persist = [['role' => 'user', 'content' => $content]];
+    $persist = [];
+    $content = null;
+    if ($userText !== null) {
+        $geo = json_decode((string)($sess['geo'] ?? ''), true) ?: [];
+        $first = $history === [];
+        $content = $first
+            ? '[Visitor context — page: ' . ($sess['page'] ?: '/') . ', device: ' . (preg_match('/mobile|android|iphone/i', (string)$sess['user_agent']) ? 'mobile' : 'desktop')
+                . (!empty($geo['city']) ? ', approx. location: ' . $geo['city'] . (!empty($geo['country']) ? ', ' . $geo['country'] : '') : '') . "]\n\n" . $userText
+            : $userText;
+        $messages[] = ['role' => 'user', 'content' => $content];
+        $persist[] = ['role' => 'user', 'content' => $content];
+    } elseif (!$history || (end($history)['role'] ?? '') !== 'user') {
+        return ['reply' => '', 'ok' => false, 'meta' => ''];
+    }
+    $sid = (int)$sess['id'];
+    $t0 = microtime(true);
+    $tok = ['in' => 0, 'out' => 0, 'cache' => 0, 'calls' => 0];
     $system = [['type' => 'text', 'text' => (string)$sess['system_snapshot'], 'cacheControl' => ['type' => 'ephemeral']]];
     $model = ai_model();
     $effort = in_array(setting('ai_effort'), ['low', 'medium', 'high'], true) ? setting('ai_effort') : 'low';
@@ -361,8 +411,13 @@ function ai_run_turn(array &$sess, string $userText): array
             break;
         }
         ai_log_usage((int)$sess['id'], $model, $resp, (string)$resp->stopReason, '');
+        $tok['calls']++;
+        $tok['in'] += (int)$resp->usage->inputTokens + (int)($resp->usage->cacheReadInputTokens ?? 0) + (int)($resp->usage->cacheCreationInputTokens ?? 0);
+        $tok['cache'] += (int)($resp->usage->cacheReadInputTokens ?? 0);
+        $tok['out'] += (int)$resp->usage->outputTokens;
 
         if ($resp->stopReason === 'refusal') {
+            chat_add_message($sid, 'trace', '⛔ Model declined this message (safety). Sent a polite fallback.', 'ai');
             $reply = "Sorry, I can't help with that here. If you'd like, I can connect you with the team.";
             break;
         }
@@ -386,7 +441,10 @@ function ai_run_turn(array &$sess, string $userText): array
         if ($resp->stopReason === 'tool_use' && $toolUses) {
             $results = [];
             foreach ($toolUses as $tu) {
+                $tt = microtime(true);
                 $out = ai_exec_tool((string)$tu->name, (array)$tu->input, $sess);
+                chat_add_message($sid, 'trace', ai_trace_line((string)$tu->name, (array)$tu->input, $out), 'ai',
+                    json_encode(['tool' => $tu->name, 'input' => $tu->input, 'result' => $out, 'ms' => (int)((microtime(true) - $tt) * 1000)], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
                 $results[] = ['type' => 'tool_result', 'toolUseID' => $tu->id, 'content' => json_encode($out, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES)];
             }
             $messages[] = ['role' => 'user', 'content' => $results];
@@ -396,11 +454,15 @@ function ai_run_turn(array &$sess, string $userText): array
         $reply = implode("\n\n", $texts);
         break;
     }
+    $meta = json_encode(['ms' => (int)((microtime(true) - $t0) * 1000), 'calls' => $tok['calls'], 'in' => $tok['in'], 'cached' => $tok['cache'], 'out' => $tok['out'], 'model' => $model], JSON_UNESCAPED_SLASHES);
     if (!$ok) {
         // Don't persist a half turn; keep the visitor's message so a human can still see it.
         $reply = "I'm having a little trouble right now. Please leave your name and WhatsApp number and our team will get back to you, or use the booking form at https://qaziclub.com/book-me/.";
-        chat_history_append($sess, [['role' => 'user', 'content' => $content], ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $reply]]]]);
-        return ['reply' => $reply, 'ok' => false];
+        chat_add_message($sid, 'trace', '⚠️ AI service error — sent the offline reply. Details in AI usage log.', 'ai');
+        $fail = [['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $reply]]]];
+        if ($content !== null) array_unshift($fail, ['role' => 'user', 'content' => $content]);
+        chat_history_append($sess, $fail);
+        return ['reply' => $reply, 'ok' => false, 'meta' => $meta];
     }
     if ($reply === '') {
         $reply = 'Got it! Is there anything else you would like to share about your event?';
@@ -412,7 +474,78 @@ function ai_run_turn(array &$sess, string $userText): array
         $persist[] = ['role' => 'assistant', 'content' => [['type' => 'text', 'text' => $reply]]];
     }
     chat_history_append($sess, $persist);
-    return ['reply' => $reply, 'ok' => true];
+    return ['reply' => $reply, 'ok' => true, 'meta' => $meta];
+}
+
+/** Human-readable one-line trace of a tool call for the admin transcript. */
+function ai_trace_line(string $tool, array $in, array $out): string
+{
+    $ok = !empty($out['ok']);
+    switch ($tool) {
+        case 'check_availability':
+            return '🔧 Checked date ' . ($in['date'] ?? '?') . ' → ' . ($ok ? strtoupper((string)$out['status']) . (!empty($out['nearby_open_dates']) ? ' (suggested ' . implode(', ', $out['nearby_open_dates']) . ')' : '') : 'error: ' . ($out['error'] ?? ''));
+        case 'save_lead':
+            return $ok
+                ? '🔧 Saved lead ' . ($out['reference'] ?? '') . ' — ' . ($in['name'] ?? '') . ', ' . ($in['phone'] ?? '') . ' · AI verdict: ' . strtoupper((string)($in['lead_quality'] ?? '')) . ' (' . ($in['quality_reason'] ?? '') . ')'
+                : '🔧 Lead not saved yet → asked visitor to fix: ' . ($out['error'] ?? '');
+        case 'handoff_to_human':
+            return '🔧 Called the team (' . ($in['urgency'] ?? 'normal') . '): ' . ($in['reason'] ?? '');
+        case 'flag_conversation':
+            return '🔧 Flagged chat as ' . strtoupper((string)($in['verdict'] ?? '')) . ': ' . ($in['reason'] ?? '');
+    }
+    return '🔧 ' . $tool . ' → ' . ($ok ? 'ok' : 'error');
+}
+
+/** One-shot helper call (no tools): summaries and reply drafts for the team. */
+function ai_simple(string $system, string $prompt, int $sid = 0, int $maxTokens = 1500): array
+{
+    $model = ai_model();
+    try {
+        $r = ai_client()->beta->messages->create(
+            model: $model,
+            maxTokens: $maxTokens,
+            system: $system,
+            messages: [['role' => 'user', 'content' => $prompt]],
+            outputConfig: ['effort' => 'low'],
+            betas: ['server-side-fallback-2026-07-01'],
+            fallbacks: 'default',
+        );
+        ai_log_usage($sid, $model, $r, (string)$r->stopReason, '');
+        if ($r->stopReason === 'refusal') return ['ok' => false, 'text' => '', 'error' => 'The model declined this request.'];
+        $t = '';
+        foreach ($r->content as $b) if ($b->type === 'text') $t .= $b->text;
+        return ['ok' => true, 'text' => trim($t), 'error' => ''];
+    } catch (\Throwable $e) {
+        ai_log_usage($sid, $model, null, 'error', $e->getMessage());
+        return ['ok' => false, 'text' => '', 'error' => mb_substr($e->getMessage(), 0, 200)];
+    }
+}
+
+function chat_transcript_text(int $sid, bool $withTrace = false): string
+{
+    $roles = $withTrace ? "('user','assistant','human','note','trace','internal')" : "('user','assistant','human')";
+    $lines = [];
+    foreach (rows_ai("SELECT created_at, role, body, actor FROM chat_messages WHERE session_id = :s AND role IN $roles ORDER BY id", [':s' => $sid]) as $m) {
+        $who = ['user' => 'Visitor', 'assistant' => setting('ai_persona') ?: 'Assistant', 'human' => 'Team (' . $m['actor'] . ')', 'note' => 'Note', 'trace' => 'AI action', 'internal' => 'Internal'][$m['role']] ?? $m['role'];
+        $lines[] = '[' . substr((string)$m['created_at'], 11, 5) . '] ' . $who . ': ' . $m['body'];
+    }
+    return implode("\n", $lines);
+}
+
+function ai_chat_summary(int $sid): array
+{
+    $sys = 'You summarise website chats for the booking team of the artist Qazi Touqeer. Be factual and brief. Write in English.';
+    $p = "Summarise this chat for the team in at most 6 short lines with these labels:\nIntent:\nKey details:\nLead quality (genuine / unsure / junk) and why:\nMood:\nWhat the visitor is waiting for:\nRecommended next step:\n\n<chat>\n" . mb_substr(chat_transcript_text($sid), 0, 30000) . "\n</chat>";
+    return ai_simple($sys, $p, $sid, 1200);
+}
+
+function ai_suggest_reply(int $sid, string $staffName): array
+{
+    $s = rows_ai('SELECT system_snapshot FROM chat_sessions WHERE id = :id', [':id' => $sid])[0] ?? null;
+    $sys = "You draft replies for {$staffName}, a real member of Qazi Touqeer's booking team, who is answering a website visitor personally. Use the knowledge and rules below. Reply in the visitor's language and style, warm and short (1-3 sentences). Output only the reply text.\n\n"
+        . mb_substr((string)($s['system_snapshot'] ?? ''), 0, 40000);
+    $p = "Here is the chat so far:\n<chat>\n" . mb_substr(chat_transcript_text($sid), 0, 20000) . "\n</chat>\nWrite the next reply from {$staffName} to the visitor.";
+    return ai_simple($sys, $p, $sid, 800);
 }
 
 function ai_log_usage(int $sid, string $model, $resp, string $stop, string $err): void
@@ -533,7 +666,9 @@ function ai_tool_save_lead(array $in, array &$sess): array
     $existing = (int)$sess['lead_id'] > 0 ? (rows_ai('SELECT * FROM inquiries WHERE id = :id AND is_deleted = 0', [':id' => $sess['lead_id']])[0] ?? null) : null;
     [$score, $why, $dup] = lead_spam_score($L + ['id' => $existing['id'] ?? 0], [
         'live' => true, 'ua' => (string)$sess['user_agent'], 'origin' => 'https://qaziclub.com', 'ip' => (string)$sess['ip'], 'check_mx' => true,
+        'datacenter' => (int)($sess['is_datacenter'] ?? 0),
     ], $pdo);
+    $leadGeo = json_encode(['geo' => json_decode((string)($sess['geo'] ?? ''), true) ?: [], 'device' => json_decode((string)($sess['device'] ?? ''), true) ?: []], JSON_UNESCAPED_UNICODE);
     if ($quality === 'junk') {
         $score += 70;
         $why[] = 'AI assistant judged this as junk: ' . $qreason . ' (+70)';
@@ -566,9 +701,10 @@ function ai_tool_save_lead(array $in, array &$sess): array
         }
     } else {
         $pdo->prepare("INSERT INTO inquiries (source, name, email, phone, city, category, event_date, slot_or_duration, expected_guests, budget, message,
-            status, notes, ip_address, created_at, priority, spam_score, spam_reasons, is_duplicate, updated_at, user_agent, referer)
+            status, notes, ip_address, created_at, priority, spam_score, spam_reasons, is_duplicate, updated_at, user_agent, referer, geo, chat_session_id)
             VALUES (:source, :name, :email, :phone, :city, :category, :event_date, :slot, :guests, :budget, :message,
-            :status, '', :ip, :now, :pri, :score, :reasons, :dup, :now, :ua, :ref)")->execute([
+            :status, '', :ip, :now, :pri, :score, :reasons, :dup, :now, :ua, :ref, :geo, :csid)")->execute([
+            ':geo' => $leadGeo, ':csid' => (int)$sess['id'],
             ':source' => $L['source'], ':name' => $name, ':email' => $email, ':phone' => $phone, ':city' => $L['city'], ':category' => $cat,
             ':event_date' => $ev, ':slot' => $L['slot_or_duration'], ':guests' => $L['expected_guests'], ':budget' => $L['budget'], ':message' => $msg,
             ':status' => $isSpam ? 'spam' : 'new', ':ip' => (string)$sess['ip'], ':now' => now(), ':pri' => $quality === 'genuine' ? 'high' : 'normal',

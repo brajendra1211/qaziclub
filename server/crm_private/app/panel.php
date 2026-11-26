@@ -299,8 +299,8 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=5"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=5"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=6"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=6"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
@@ -338,7 +338,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=5"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=6"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -348,7 +348,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=5"></script></body></html>';
+        . '<script src="assets/panel.js?v=6"></script></body></html>';
 }
 
 require __DIR__ . '/features.php';
@@ -1094,6 +1094,15 @@ if ($p === 'lead') {
         'Received' => h(fmt_dt((string)$L['created_at'])) . ' <span class="muted tiny">' . h(ago((string)$L['created_at'])) . '</span>',
         'IP address' => h($L['ip_address'] ?: '—'),
     ];
+    $lg = json_decode((string)($L['geo'] ?? ''), true) ?: [];
+    if (!empty($lg['geo']) || !empty($lg['device'])) {
+        $gg = (array)($lg['geo'] ?? []);
+        $info['Location (from IP)'] = h(geo_label($gg)) . (!empty($gg['isp']) ? ' <span class="muted tiny">' . h($gg['isp']) . '</span>' : '') . (!empty($gg['datacenter']) ? ' <span class="pill pr-hot">datacenter / VPN</span>' : '');
+        $info['Device'] = h(device_label((array)($lg['device'] ?? [])));
+    }
+    if ((int)($L['chat_session_id'] ?? 0) > 0) {
+        $info['Website chat'] = '<a href="' . h(url(['p' => 'chats', 'id' => (int)$L['chat_session_id']])) . '">Open chat #' . (int)$L['chat_session_id'] . ' →</a>';
+    }
     $infoHtml = '';
     foreach ($info as $k => $v) $infoHtml .= '<dt>' . h($k) . '</dt><dd>' . $v . '</dd>';
 

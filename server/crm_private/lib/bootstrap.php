@@ -60,6 +60,7 @@ const DEFAULT_SETTINGS = [
     'ai_chips'           => "🎤 Book Qazi for an event\n📅 Check a date\n💰 Fees & packages\n🤝 Brand collaboration\n🙋 Talk to the team",
     'ai_rules'           => "Never quote a fixed fee or price range; say the team shares a tailored quote after understanding the event.\nNever promise a date is confirmed; availability is indicative until the team confirms and an advance is received.\nFans who just want to say hi are welcome — be warm, share social links, but don't push a booking.",
     'ai_contact_whatsapp'=> '',
+    'chat_takeback_secs' => '60',            // AI answers if the team hasn't replied within this many seconds (0 = never)
     'ai_daily_cap'       => '400',
     'ai_session_cap'     => '30',
     'ai_site_knowledge'  => '',
@@ -97,6 +98,35 @@ function migrate(PDO $pdo): void
     if ($v < 3) {
         migrate_v3($pdo);
     }
+    if ($v < 4) {
+        migrate_v4($pdo);
+    }
+}
+
+/** v4: full visitor tracing, AI/human hand-off timing, lead geo/device. */
+function migrate_v4(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $cols = array_column($pdo->query('PRAGMA table_info(chat_sessions)')->fetchAll(), 'name');
+    foreach ([
+        'visitor_id' => "TEXT DEFAULT ''", 'visits' => 'INTEGER DEFAULT 1', 'geo' => "TEXT DEFAULT ''", 'device' => "TEXT DEFAULT ''",
+        'client' => "TEXT DEFAULT ''", 'pages' => "TEXT DEFAULT '[]'", 'last_seen' => "TEXT DEFAULT ''", 'admin_seen' => "TEXT DEFAULT ''",
+        'pending_since' => "TEXT DEFAULT ''", 'summary' => "TEXT DEFAULT ''", 'is_datacenter' => 'INTEGER DEFAULT 0',
+    ] as $c => $def) {
+        if (!in_array($c, $cols, true)) $pdo->exec("ALTER TABLE chat_sessions ADD COLUMN $c $def");
+    }
+    $mcols = array_column($pdo->query('PRAGMA table_info(chat_messages)')->fetchAll(), 'name');
+    if (!in_array('page', $mcols, true)) $pdo->exec("ALTER TABLE chat_messages ADD COLUMN page TEXT DEFAULT ''");
+    $icols = array_column($pdo->query('PRAGMA table_info(inquiries)')->fetchAll(), 'name');
+    if (!in_array('geo', $icols, true)) $pdo->exec("ALTER TABLE inquiries ADD COLUMN geo TEXT DEFAULT ''");
+    if (!in_array('chat_session_id', $icols, true)) $pdo->exec("ALTER TABLE inquiries ADD COLUMN chat_session_id INTEGER DEFAULT 0");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chat_vid ON chat_sessions(visitor_id)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chat_seen ON chat_sessions(last_seen)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, created_at TEXT NOT NULL, type TEXT NOT NULL, data TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chatev_sess ON chat_events(session_id)");
+    $pdo->exec('PRAGMA user_version = 4');
+    $pdo->commit();
 }
 
 /** v3: AI website assistant — chat sessions, messages, knowledge base, usage. */

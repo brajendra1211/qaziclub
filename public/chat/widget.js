@@ -10,11 +10,58 @@
   try { store = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { store = {}; }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch (e) {} }
 
+  // ---------- first-party visit context (stays on this site; sent only with chat messages)
+  function hex(n) { var a = new Uint8Array(n); (window.crypto || window.msCrypto).getRandomValues(a); return Array.prototype.map.call(a, function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  if (!store.vid) { store.vid = hex(16); store.first_seen = new Date().toISOString(); }
+  var newVisit = false;
+  try { if (!sessionStorage.getItem('qz_visit')) { sessionStorage.setItem('qz_visit', '1'); newVisit = true; } } catch (e) {}
+  if (newVisit) {
+    store.visits = (store.visits || 0) + 1;
+    var ref = document.referrer || '';
+    var ext = ref && ref.indexOf(location.host) === -1;
+    store.ref = ext ? ref.slice(0, 300) : '';
+    store.landing = (location.pathname + location.search).slice(0, 300);
+    var utm = {};
+    try {
+      var sp = new URLSearchParams(location.search);
+      ['source', 'medium', 'campaign', 'term', 'content'].forEach(function (k) { if (sp.get('utm_' + k)) utm[k] = sp.get('utm_' + k); });
+      ['gclid', 'fbclid'].forEach(function (k) { if (sp.get(k)) utm[k] = sp.get(k).slice(0, 60); });
+    } catch (e) {}
+    store.utm = utm;
+  }
+  function trackPage() {
+    var p = (location.pathname + location.search).slice(0, 200);
+    store.trail = store.trail || [];
+    var last = store.trail[store.trail.length - 1];
+    if (!last || last.p !== p) { store.trail.push({ p: p, t: new Date().toISOString() }); if (store.trail.length > 30) store.trail = store.trail.slice(-30); save(); }
+  }
+  trackPage();
+  ['pushState', 'replaceState'].forEach(function (fn) {
+    var orig = history[fn];
+    if (typeof orig !== 'function') return;
+    history[fn] = function () { var r = orig.apply(this, arguments); setTimeout(trackPage, 0); return r; };
+  });
+  window.addEventListener('popstate', trackPage);
+  save();
+  function ctx() {
+    var tz = ''; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (e) {}
+    return {
+      vid: store.vid, visits: store.visits || 1, first_seen: store.first_seen || '', lang: navigator.language || '', tz: tz,
+      screen: (screen.width || 0) + 'x' + (screen.height || 0), vp: (window.innerWidth || 0) + 'x' + (window.innerHeight || 0),
+      ref: store.ref || '', landing: store.landing || '', utm: store.utm || {}, trail: (store.trail || []).slice(-15)
+    };
+  }
+  function page() { return (location.pathname + location.search).slice(0, 200); }
+
   function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function fmt(s) {
     return esc(s)
       .replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?)])/g, '<a href="$1" target="_blank" rel="noopener">$1</a>')
       .replace(/\n/g, '<br>');
+  }
+  function event(type, value) {
+    if (!store.token) return;
+    try { fetch(API, { method: 'POST', credentials: 'same-origin', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'event', token: store.token, type: type, value: value || '', page: page() }) }); } catch (e) {}
   }
 
   fetch(API + '?action=config', { credentials: 'same-origin' })
@@ -30,7 +77,7 @@
     var initial = (cfg.persona || 'A').charAt(0).toUpperCase();
 
     root.innerHTML =
-      '<link rel="stylesheet" href="/chat/widget.css?v=1">' +
+      '<link rel="stylesheet" href="/chat/widget.css?v=2">' +
       '<div class="qz">' +
       '  <div class="teaser" hidden><button class="teaser-x" aria-label="Dismiss">×</button><div class="teaser-txt"></div></div>' +
       '  <button class="launcher" aria-label="Chat with ' + esc(cfg.persona) + '"><span class="av">' + esc(initial) + '</span><span class="lbl">Chat with us</span><span class="dot" hidden></span></button>' +
@@ -40,7 +87,7 @@
       '    <div class="log" role="log" aria-live="polite"></div>' +
       '    <div class="chips"></div>' +
       '    <form class="composer"><textarea rows="1" maxlength="1000" placeholder="Type your message…" aria-label="Message"></textarea><button type="submit" aria-label="Send">➤</button></form>' +
-      '    <footer>AI assistant · bookings are confirmed by the Qazi Club team' + (cfg.whatsapp ? ' · <a href="' + esc(cfg.whatsapp) + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + '</footer>' +
+      '    <footer>AI assistant · chats are saved so our team can help you' + (cfg.whatsapp ? ' · <a href="' + esc(cfg.whatsapp) + '" target="_blank" rel="noopener">WhatsApp</a>' : '') + '</footer>' +
       '  </section>' +
       '</div>';
 
@@ -65,16 +112,16 @@
       if (on && !t) { t = document.createElement('div'); t.className = 'msg assistant typing'; t.innerHTML = '<div class="bub"><i></i><i></i><i></i></div>'; log.appendChild(t); log.scrollTop = log.scrollHeight; }
       if (!on && t) t.remove();
     }
-    function setMode(m) {
+    function setMode(m, teamOnline) {
       mode = m || 'bot';
-      statusEl.textContent = mode === 'human' ? 'A team member is chatting with you' : 'Virtual assistant · replies instantly';
+      statusEl.textContent = mode === 'human' ? (teamOnline ? 'Team member online · typing replies' : 'Team member will reply shortly') : 'Virtual assistant · replies instantly';
     }
     function renderChips() {
       chipsEl.innerHTML = '';
       if (store.token) return;
       (cfg.chips || []).forEach(function (c) {
         var b = document.createElement('button'); b.type = 'button'; b.textContent = c;
-        b.addEventListener('click', function () { send(c); });
+        b.addEventListener('click', function () { send(c, true); });
         chipsEl.appendChild(b);
       });
     }
@@ -84,16 +131,16 @@
 
     function loadHistory() {
       if (!store.token) return;
-      fetch(API + '?action=history&token=' + encodeURIComponent(store.token), { credentials: 'same-origin' })
+      fetch(API + '?action=history&token=' + encodeURIComponent(store.token) + '&page=' + encodeURIComponent(page()), { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           (j.messages || []).forEach(function (m) { add(m.role, m.text, m.name, m.id); });
-          setMode(j.mode);
-          if (!(j.messages || []).length) { store = {}; save(); renderChips(); }
+          setMode(j.mode, j.team_online);
+          if (!(j.messages || []).length) { delete store.token; delete store.lastId; save(); renderChips(); }
         }).catch(function () {});
     }
 
-    function send(text) {
+    function send(text, isChip) {
       text = (text || '').trim();
       if (!text || busy) return;
       busy = true;
@@ -101,9 +148,10 @@
       var mine = add('user', text);
       ta.value = ''; ta.style.height = '';
       if (mode !== 'human') typing(true);
+      if (isChip) event('chip', text);
       fetch(API, {
         method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'send', token: store.token || '', text: text, page: location.pathname + location.search })
+        body: JSON.stringify({ action: 'send', token: store.token || '', text: text, page: page(), ctx: ctx() })
       })
         .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
         .then(function (res) {
@@ -115,10 +163,8 @@
             if (m.role === 'user' && mine && !mine.dataset.id) { mine.dataset.id = m.id; rendered[m.id] = true; if (m.id > (store.lastId || 0)) { store.lastId = m.id; save(); } return; }
             add(m.role, m.text, m.name, m.id);
           });
-          setMode(j.mode);
-          if (j.mode === 'human' && !(j.messages || []).some(function (m) { return m.role !== 'user'; })) {
-            /* team member will reply; poll picks it up */
-          }
+          setMode(j.mode, j.team_online);
+          if (!pollTimer) pollTimer = setInterval(poll, 4000);
         })
         .catch(function () { typing(false); add('note', 'Network problem. Please check your connection and try again.'); })
         .then(function () { busy = false; ta.focus(); });
@@ -129,23 +175,24 @@
       if (!store.token) return;
       var open = !panel.hidden;
       if (!open && ticks % 5 !== 0) return;
-      fetch(API + '?action=poll&token=' + encodeURIComponent(store.token) + '&after=' + (store.lastId || 0), { credentials: 'same-origin' })
+      fetch(API + '?action=poll&token=' + encodeURIComponent(store.token) + '&after=' + (store.lastId || 0) + '&page=' + encodeURIComponent(page()), { credentials: 'same-origin' })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           var fresh = 0;
-          (j.messages || []).forEach(function (m) { if (m.role !== 'user' && add(m.role, m.text, m.name, m.id)) fresh++; else if (m.role === 'user') { rendered[m.id] = true; } });
-          setMode(j.mode);
+          (j.messages || []).forEach(function (m) { if (m.role === 'user') { rendered[m.id] = true; return; } if (add(m.role, m.text, m.name, m.id)) fresh++; });
+          if (fresh) typing(false);
+          setMode(j.mode, j.team_online);
           if (fresh && panel.hidden) dot.hidden = false;
         }).catch(function () {});
     }
 
     function openPanel() {
       panel.hidden = false; teaser.hidden = true; dot.hidden = true; launcher.classList.add('hide');
-      store.open = 1; save();
+      store.open = 1; save(); event('opened');
       setTimeout(function () { ta.focus(); }, 50);
-      if (!pollTimer) pollTimer = setInterval(poll, 4000);
+      if (!pollTimer && store.token) pollTimer = setInterval(poll, 4000);
     }
-    function closePanel() { panel.hidden = true; launcher.classList.remove('hide'); store.open = 0; save(); }
+    function closePanel() { panel.hidden = true; launcher.classList.remove('hide'); store.open = 0; save(); event('closed'); }
 
     launcher.addEventListener('click', openPanel);
     $('.close').addEventListener('click', closePanel);
@@ -160,7 +207,6 @@
     if (store.token) pollTimer = setInterval(poll, 4000);
     if (store.open && window.innerWidth > 640) openPanel();
 
-    // gentle teaser once a day
     var today = new Date().toISOString().slice(0, 10);
     if (store.teased !== today && !store.open) {
       setTimeout(function () {

@@ -92,6 +92,9 @@ function lead_spam_score(array $L, array $ctx, PDO $pdo): array
         } elseif (!preg_match('~^https?://(www\.)?qaziclub\.com(/|:|$)~i', $origin)) {
             $add(40, 'Submitted from a foreign website');
         }
+        if (!empty($ctx['datacenter'])) {
+            $add(20, 'Visitor network is a datacenter / VPN');
+        }
         if ($ip !== '') {
             $st = $pdo->prepare("SELECT COUNT(*) FROM inquiries WHERE ip_address = :ip AND created_at >= :s");
             $st->execute([':ip' => $ip, ':s' => date('Y-m-d H:i:s', time() - 86400)]);

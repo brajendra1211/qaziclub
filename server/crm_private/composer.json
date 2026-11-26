@@ -1,6 +1,7 @@
 {
     "require": {
         "anthropic-ai/sdk": "^1.14",
-        "guzzlehttp/guzzle": "^7"
+        "guzzlehttp/guzzle": "^7",
+        "maxmind-db/reader": "^1.11"
     }
 }

@@ -11,6 +11,7 @@ require '/home/qaziclub/crm_private/lib/bootstrap.php';
 require '/home/qaziclub/crm_private/lib/spam.php';
 require '/home/qaziclub/crm_private/lib/mail.php';
 require '/home/qaziclub/crm_private/lib/whatsapp.php';
+require '/home/qaziclub/crm_private/lib/track.php';
 
 $allowedOrigins = ['https://qaziclub.com', 'https://www.qaziclub.com'];
 $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
@@ -109,19 +110,22 @@ try {
     $ua = mb_substr((string)($_SERVER['HTTP_USER_AGENT'] ?? ''), 0, 400);
     $referer = mb_substr((string)($_SERVER['HTTP_REFERER'] ?? ''), 0, 400);
     $honeypot = $field(200, 'website', 'hp', 'company_url', 'fax');
+    $geo = geo_lookup($ip);
+    $leadGeo = json_encode(['geo' => $geo, 'device' => ua_parse($ua)], JSON_UNESCAPED_UNICODE);
     [$score, $reasons, $dup] = lead_spam_score($L, [
         'live' => true, 'ua' => $ua, 'origin' => $origin, 'referer' => $referer,
-        'honeypot' => $honeypot, 'ip' => $ip, 'check_mx' => true,
+        'honeypot' => $honeypot, 'ip' => $ip, 'check_mx' => true, 'datacenter' => (int)$geo['datacenter'],
     ], $pdo);
     $isSpam = $score >= setting_int('spam_threshold');
     $now = now();
 
     $st = $pdo->prepare("INSERT INTO inquiries
         (source, name, email, phone, city, category, event_date, slot_or_duration, expected_guests, budget, message,
-         status, notes, ip_address, created_at, priority, spam_score, spam_reasons, is_duplicate, updated_at, user_agent, referer)
+         status, notes, ip_address, created_at, priority, spam_score, spam_reasons, is_duplicate, updated_at, user_agent, referer, geo)
         VALUES (:source, :name, :email, :phone, :city, :category, :event_date, :slot, :guests, :budget, :message,
-         :status, '', :ip, :now, 'normal', :score, :reasons, :dup, :now, :ua, :ref)");
+         :status, '', :ip, :now, 'normal', :score, :reasons, :dup, :now, :ua, :ref, :geo)");
     $st->execute([
+        ':geo' => $leadGeo,
         ':source' => $L['source'], ':name' => $L['name'], ':email' => $L['email'], ':phone' => $L['phone'],
         ':city' => $L['city'], ':category' => $L['category'], ':event_date' => $L['event_date'],
         ':slot' => $L['slot_or_duration'], ':guests' => $L['expected_guests'], ':budget' => $L['budget'],

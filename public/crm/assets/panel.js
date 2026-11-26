@@ -165,6 +165,106 @@
     }
   });
 
+  // ---------- Desktop alerts (Live chats)
+  var canNotify = 'Notification' in window;
+  function notify(title, body, href) {
+    if (!canNotify || Notification.permission !== 'granted' || localStorage.getItem('qz_notify') !== '1') return;
+    try { var n = new Notification(title, { body: body }); n.onclick = function () { window.focus(); if (href) location.href = href; }; } catch (e) {}
+  }
+  $$('[data-notify]').forEach(function (b) {
+    var paint = function () { b.textContent = (canNotify && Notification.permission === 'granted' && localStorage.getItem('qz_notify') === '1') ? '🔔 Alerts on' : '🔕 Enable desktop alerts'; };
+    paint();
+    b.addEventListener('click', function () {
+      if (!canNotify) { window.alert('This browser does not support desktop alerts.'); return; }
+      if (localStorage.getItem('qz_notify') === '1' && Notification.permission === 'granted') { localStorage.setItem('qz_notify', '0'); paint(); return; }
+      Notification.requestPermission().then(function (p) { localStorage.setItem('qz_notify', p === 'granted' ? '1' : '0'); paint(); });
+    });
+  });
+
+  // ---------- Live chats list: refresh while idle, title count, alert on new waiting chats
+  $$('[data-list-refresh]').forEach(function (el) {
+    var n = parseInt(el.getAttribute('data-inbox') || '0', 10);
+    var prev = parseInt(sessionStorage.getItem('qz_inbox') || '0', 10);
+    if (n > prev) notify('Website chat needs the team', n + ' chat(s) waiting', location.href);
+    sessionStorage.setItem('qz_inbox', String(n));
+    if (n > 0) document.title = '(' + n + ') ' + document.title;
+    var sec = parseInt(el.getAttribute('data-list-refresh'), 10) || 15;
+    setInterval(function () { if (!document.querySelector('input:focus, textarea:focus, select:focus')) location.reload(); }, sec * 1000);
+  });
+
+  // ---------- Open chat: live feed, AJAX replies, reply drafts, take-back countdown
+  var live = document.getElementById('live-log');
+  if (live) {
+    var feed = live.getAttribute('data-live');
+    var replyForm = document.getElementById('reply-form');
+    var replyText = document.getElementById('reply-text');
+    var waitBar = document.getElementById('wait-bar');
+    var onlineEl = document.querySelector('[data-online]');
+    var baseTitle = document.title;
+    var lastSeenMsg = parseInt(live.getAttribute('data-last') || '0', 10);
+    live.scrollTop = live.scrollHeight;
+    var pulling = false;
+    var pull = function () {
+      if (pulling) return;
+      pulling = true;
+      fetch(feed + (feed.indexOf('?') > -1 ? '&' : '?') + 'json=1&after=' + live.getAttribute('data-last'), { credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (j.html) {
+            var nearBottom = live.scrollHeight - live.scrollTop - live.clientHeight < 120;
+            live.insertAdjacentHTML('beforeend', j.html);
+            live.setAttribute('data-last', j.last);
+            if (nearBottom) live.scrollTop = live.scrollHeight;
+            if (/cb-user/.test(j.html)) {
+              if (document.hidden) { document.title = '💬 New message · ' + baseTitle; notify('New message from the visitor', 'Open the chat to reply', location.href); }
+            }
+            lastSeenMsg = j.last;
+          }
+          if (onlineEl) onlineEl.textContent = j.online ? '● online' : 'offline';
+          if (waitBar) {
+            if (j.mode === 'human' && j.wait >= 0 && j.takeback > 0) { waitBar.hidden = false; waitBar.textContent = '⏱ Visitor is waiting — the AI will answer in ' + j.wait + 's unless you reply.'; }
+            else if (j.mode === 'human' && j.wait >= 0) { waitBar.hidden = false; waitBar.textContent = '⏱ Visitor is waiting for your reply.'; }
+            else waitBar.hidden = true;
+          }
+        })
+        .catch(function () {})
+        .then(function () { pulling = false; });
+    };
+    setInterval(pull, 3000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { document.title = baseTitle; pull(); } });
+
+    if (replyForm) {
+      replyForm.addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!replyText.value.trim()) return;
+        var fd = new FormData(replyForm);
+        fd.append('ajax', '1');
+        var btn = replyForm.querySelector('button.btn-gold');
+        if (btn) btn.disabled = true;
+        fetch('./', { method: 'POST', body: fd, credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (j.ok) { replyText.value = ''; pull(); } else window.alert(j.error || 'Could not send'); })
+          .catch(function () { window.alert('Network error — reply not sent.'); })
+          .then(function () { if (btn) btn.disabled = false; replyText.focus(); });
+      });
+      replyText.addEventListener('keydown', function (e) { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); replyForm.requestSubmit ? replyForm.requestSubmit() : replyForm.dispatchEvent(new Event('submit')); } });
+    }
+    $$('[data-suggest]').forEach(function (b) {
+      var st = document.querySelector('[data-suggest-status]');
+      b.addEventListener('click', function () {
+        var fd = new FormData();
+        fd.append('csrf', replyForm.querySelector('input[name="csrf"]').value);
+        fd.append('do', 'chat_suggest'); fd.append('id', b.getAttribute('data-suggest')); fd.append('ajax', '1');
+        b.disabled = true; if (st) st.textContent = 'Drafting…';
+        fetch('./', { method: 'POST', body: fd, credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (j) { if (j.ok && j.text) { replyText.value = j.text; replyText.focus(); if (st) st.textContent = 'Draft ready — edit and send'; } else if (st) st.textContent = j.error || 'Could not draft'; })
+          .catch(function () { if (st) st.textContent = 'Network error'; })
+          .then(function () { b.disabled = false; });
+      });
+    });
+  }
+
   // Log Call / WhatsApp / Email clicks on the lead timeline (fire-and-forget)
   var logForm = $('#contactlog');
   if (logForm) {
