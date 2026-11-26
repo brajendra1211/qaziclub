@@ -285,6 +285,7 @@ function sidebar_counts(): array
 {
     return [
         'inbox' => (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND status = 'new'"),
+        'contacted' => (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND status = 'contacted'"),
         'followups' => (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND status NOT IN ('spam','booked','completed','lost','closed') AND follow_up_date <> '' AND follow_up_date <= :t", [':t' => today()]),
         'spam' => (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND status = 'spam'"),
         'trash' => (int)scalar('SELECT COUNT(*) FROM inquiries WHERE is_deleted = 1'),
@@ -298,14 +299,15 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=2"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=2"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=3"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=3"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
     $nav = [
         ['dashboard', url([]), 'Dashboard', 0],
         ['leads', url(['p' => 'leads']), 'Leads inbox', $c['inbox']],
+        ['contacted', url(['p' => 'leads', 'view' => 'all', 'status' => 'contacted']), 'Contacted', $c['contacted']],
         ['followups', url(['p' => 'leads', 'view' => 'followups']), 'Follow-ups', $c['followups']],
         ['booked', url(['p' => 'leads', 'view' => 'booked']), 'Booked', 0],
         ['spam', url(['p' => 'leads', 'view' => 'spam']), 'Spam / junk', $c['spam']],
@@ -317,11 +319,11 @@ function layout(string $title, string $body, string $active, ?array $user): void
     $links = '';
     foreach ($nav as [$key, $href, $label, $badge]) {
         $links .= '<a class="nav-link' . ($active === $key ? ' active' : '') . '" href="' . h($href) . '"><span>' . h($label) . '</span>'
-            . ($badge > 0 ? '<span class="badge' . ($key === 'spam' || $key === 'trash' ? ' badge-mute' : '') . '">' . $badge . '</span>' : '') . '</a>';
+            . ($badge > 0 ? '<span class="badge' . ($key === 'spam' || $key === 'trash' || $key === 'contacted' ? ' badge-mute' : '') . '">' . $badge . '</span>' : '') . '</a>';
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=2"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=3"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -331,7 +333,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=2"></script></body></html>';
+        . '<script src="assets/panel.js?v=3"></script></body></html>';
 }
 
 // ================================================================ ROUTER
@@ -907,6 +909,16 @@ if ($p === 'leads') {
         [$w2, $p2] = lead_where(['view' => $tk]);
         $tabHtml .= '<a class="tab' . ($tk === $view ? ' active' : '') . '" href="' . h(url(['p' => 'leads', 'view' => $tk])) . '">' . h($tl) . ' <span>' . (int)scalar("SELECT COUNT(*) FROM inquiries $w2", $p2) . '</span></a>';
     }
+    // One-click status buttons (counts across all non-deleted leads)
+    $stCounts = [];
+    foreach (rows('SELECT status, COUNT(*) c FROM inquiries WHERE is_deleted = 0 GROUP BY status') as $r) $stCounts[$r['status']] = (int)$r['c'];
+    $chipHtml = '<a class="st-chip' . ($f['status'] === '' ? ' active' : '') . '" href="' . h(url(['p' => 'leads', 'view' => $view === 'spam' || $view === 'trash' ? 'inbox' : $view])) . '">All statuses</a>';
+    foreach (LEAD_STATUSES as $sk => $sl) {
+        if ($sk === 'spam') continue;
+        $n = $stCounts[$sk] ?? 0;
+        if ($n === 0 && in_array($sk, ['closed'], true)) continue;
+        $chipHtml .= '<a class="st-chip st-chip-' . h($sk) . ($f['status'] === $sk ? ' active' : '') . '" href="' . h(url(['p' => 'leads', 'view' => 'all', 'status' => $sk])) . '">' . h($sl) . ' <span>' . $n . '</span></a>';
+    }
     $catOpts = [];
     foreach (rows("SELECT DISTINCT category FROM inquiries WHERE category <> '' ORDER BY category") as $c) $catOpts[$c['category']] = $c['category'];
     $sortOpts = ['new' => 'Newest first', 'old' => 'Oldest first', 'event' => 'Event date', 'followup' => 'Follow-up date', 'priority' => 'Priority', 'score' => 'Junk score'];
@@ -974,12 +986,14 @@ if ($p === 'leads') {
     $titles = ['inbox' => 'Leads inbox', 'followups' => 'Follow-ups', 'booked' => 'Booked events', 'all' => 'All leads', 'spam' => 'Spam / junk', 'trash' => 'Trash'];
     $hint = $view === 'spam' ? '<p class="muted">Leads with a junk score ≥ ' . setting_int('spam_threshold') . ' land here automatically and do not send email alerts. Spam is auto-deleted after ' . setting_int('spam_retention_days') . ' days. Hover a score to see why.</p>'
         : ($view === 'trash' ? '<p class="muted">Trashed leads are permanently deleted after ' . setting_int('trash_retention_days') . ' days.</p>' : '');
-    $body = '<div class="page-head"><div><h1>' . h($titles[$view]) . '</h1><p class="muted">' . $total . ' lead(s)' . ($f['q'] !== '' ? ' matching “' . h($f['q']) . '”' : '') . '</p></div></div>' . $hint
-        . '<div class="tabs">' . $tabHtml . '</div>' . $filters
+    $heading = $f['status'] !== '' && isset(LEAD_STATUSES[$f['status']]) ? LEAD_STATUSES[$f['status']] . ' leads' : $titles[$view];
+    $body = '<div class="page-head"><div><h1>' . h($heading) . '</h1><p class="muted">' . $total . ' lead(s)' . ($f['q'] !== '' ? ' matching “' . h($f['q']) . '”' : '') . '</p></div></div>' . $hint
+        . '<div class="tabs">' . $tabHtml . '</div><div class="st-chips">' . $chipHtml . '</div>' . $filters
         . '<form id="bulk" method="post" action="./" class="bulkbar">' . csrf_field() . $backField . '<input type="hidden" name="do" value="bulk">'
         . '<label class="inline chk"><input type="checkbox" data-checkall> All on page</label><select name="op" required>' . $ops . '</select><button class="btn btn-sm" type="submit">Apply to selected</button><span class="muted tiny" data-selcount></span></form>'
         . '<div class="table-wrap"><table class="leads"><thead><tr><th></th><th>#</th><th>Client</th><th>Contact</th><th>Category / source</th><th>Event</th><th>Status</th><th></th></tr></thead><tbody>' . $tr . '</tbody></table></div>' . $pager;
-    layout($titles[$view], $body, $view === 'inbox' ? 'leads' : $view, $user);
+    $navKey = $f['status'] === 'contacted' ? 'contacted' : ($view === 'inbox' ? 'leads' : $view);
+    layout($f['status'] !== '' && isset(LEAD_STATUSES[$f['status']]) ? LEAD_STATUSES[$f['status']] . ' leads' : $titles[$view], $body, $navKey, $user);
     exit;
 }
 

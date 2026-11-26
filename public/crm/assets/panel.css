@@ -253,3 +253,14 @@ dl.info dd{margin:0;word-break:break-word}
 .st-closed{background:#E9E4DA;color:#5E574B}
 .pg-closed::-webkit-progress-value{background:#A89F8E}
 .pg-closed::-moz-progress-bar{background:#A89F8E}
+
+/* one-click status buttons on the leads page */
+.st-chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px}
+.st-chip{display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 14px;border-radius:17px;border:1px solid var(--line);background:#fff;color:var(--ink2);font-weight:600;font-size:13px;white-space:nowrap}
+.st-chip span{font-size:11px;font-weight:800;background:var(--line2);color:var(--mute);border-radius:9px;padding:1px 7px}
+.st-chip:hover{text-decoration:none;border-color:var(--gold)}
+.st-chip.active{background:var(--ink);border-color:var(--ink);color:#fff}
+.st-chip.active span{background:#3A352A;color:#F3D084}
+.st-chip-contacted{border-color:#BFE3E1}
+.st-chip-contacted.active{background:var(--teal);border-color:var(--teal)}
+.st-chip-contacted.active span{background:#0E5F5F;color:#DFF3F2}
