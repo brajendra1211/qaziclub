@@ -53,7 +53,7 @@ const DEFAULT_SETTINGS = [
     // AI website assistant (Claude API) — key stored only in the private DB
     'ai_enabled'         => '0',
     'ai_api_key'         => '',
-    'ai_model'           => 'claude-opus-5-5',
+    'ai_model'           => 'claude-sonnet-5-5',
     'ai_effort'          => 'low',
     'ai_persona'         => 'Zoya',
     'ai_greeting'        => "Namaste! 🙏 I'm Zoya, the virtual assistant for Qazi Touqeer's official team. Planning an event, checking a date or have a question? I'm here to help.",

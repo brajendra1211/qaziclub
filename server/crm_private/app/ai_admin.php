@@ -56,7 +56,7 @@ function ai_admin_post(string $do, array $user, string $actor): void
             }
             $chips = array_slice(array_values(array_filter(array_map(fn($x) => mb_substr(trim($x), 0, 40), explode("\n", str_replace("\r", '', (string)($_POST['ai_chips'] ?? '')))))), 0, 6);
             save_setting('ai_enabled', pv('ai_enabled') === '1' ? '1' : '0');
-            save_setting('ai_model', isset(AI_MODELS[pv('ai_model')]) ? pv('ai_model') : 'claude-opus-5-5');
+            save_setting('ai_model', isset(AI_MODELS[pv('ai_model')]) ? pv('ai_model') : 'claude-sonnet-5-5');
             save_setting('ai_effort', in_array(pv('ai_effort'), ['low', 'medium', 'high'], true) ? pv('ai_effort') : 'low');
             save_setting('ai_persona', mb_substr(pv('ai_persona'), 0, 40) ?: 'Zoya');
             save_setting('ai_greeting', mb_substr(trim((string)($_POST['ai_greeting'] ?? '')), 0, 500));

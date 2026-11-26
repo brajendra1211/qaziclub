@@ -14,8 +14,8 @@ require_once __DIR__ . '/mail.php';
 require_once __DIR__ . '/whatsapp.php';
 
 const AI_MODELS = [
-    'claude-opus-5-5' => 'Claude Opus 5.5 — best answers (default)',
-    'claude-sonnet-5-5' => 'Claude Sonnet 5.5 — faster, about half the cost',
+    'claude-sonnet-5-5' => 'Claude Sonnet 5.5 — fast, great quality, half the cost (recommended)',
+    'claude-opus-5-5' => 'Claude Opus 5.5 — highest quality, about 2x cost',
     'claude-haiku-5-5' => 'Claude Haiku 5.5 — lowest cost',
 ];
 // USD per 1M tokens: input, output, cache read, cache write (5 min)
@@ -41,7 +41,7 @@ function ai_configured(): bool
 function ai_model(): string
 {
     $m = setting('ai_model');
-    return isset(AI_MODELS[$m]) ? $m : 'claude-opus-5-5';
+    return isset(AI_MODELS[$m]) ? $m : 'claude-sonnet-5-5';
 }
 
 function ai_client(): \Anthropic\Client
