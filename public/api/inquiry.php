@@ -10,6 +10,7 @@
 require '/home/qaziclub/crm_private/lib/bootstrap.php';
 require '/home/qaziclub/crm_private/lib/spam.php';
 require '/home/qaziclub/crm_private/lib/mail.php';
+require '/home/qaziclub/crm_private/lib/whatsapp.php';
 
 $allowedOrigins = ['https://qaziclub.com', 'https://www.qaziclub.com'];
 $origin = (string)($_SERVER['HTTP_ORIGIN'] ?? '');
@@ -130,24 +131,39 @@ try {
     $id = (int)$pdo->lastInsertId();
     log_activity($id, 'system', 'created', 'Lead received via "' . $L['source'] . '" — junk score ' . $score . ($isSpam ? ' → moved to Spam' : ''));
 
-    // ---- Notification ----------------------------------------------------------
-    $emailSent = false;
-    if (!$isSpam) {
-        $mode = setting('notify_mode');
-        $isContact = stripos($L['source'], 'contact') !== false || stripos($L['source'], 'footer') !== false || $L['event_date'] === '';
-        if ($mode === 'all' || ($mode === 'contact' && $isContact)) {
-            $emailSent = send_lead_notification($L + ['spam_score' => $score], $id);
-        }
-    }
-
-    // Same response for spam and real leads so bots learn nothing.
+    // ---- Reply to the visitor first (same response for spam and real leads so bots learn nothing)
     $isContactMsg = stripos($L['source'], 'contact') !== false || stripos($L['source'], 'footer') !== false;
-    out([
+    $json = json_encode([
         'success' => true,
         'message' => $isContactMsg ? 'Your message has been received. Our team will contact you shortly.' : 'Your booking inquiry has been recorded. Our team will contact you shortly.',
-        'email_sent' => $emailSent,
+        'email_sent' => !$isSpam,
         'id' => $id,
-    ]);
+    ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    http_response_code(200);
+    header('Content-Length: ' . strlen($json));
+    header('Connection: close');
+    echo $json;
+    ignore_user_abort(true);
+    @set_time_limit(90);
+    if (function_exists('fastcgi_finish_request')) {
+        fastcgi_finish_request();
+    } elseif (function_exists('litespeed_finish_request')) {
+        litespeed_finish_request();
+    } else {
+        while (ob_get_level() > 0) @ob_end_flush();
+        flush();
+    }
+
+    // ---- Notifications (after the browser already has its answer) ----------
+    if (!$isSpam) {
+        $mode = setting('notify_mode');
+        $isContact = $isContactMsg || $L['event_date'] === '';
+        if ($mode === 'all' || ($mode === 'contact' && $isContact)) {
+            send_lead_notification($L + ['spam_score' => $score], $id);
+        }
+        wa_notify_new_lead($L + ['spam_score' => $score], $id);
+    }
+    exit;
 } catch (Throwable $e) {
     error_log('[qazi-crm] inquiry insert failed: ' . $e->getMessage());
     out(['success' => false, 'error' => 'Temporary problem saving your inquiry. Please WhatsApp us or try again.'], 500);

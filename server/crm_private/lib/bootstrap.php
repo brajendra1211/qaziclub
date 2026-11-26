@@ -36,6 +36,20 @@ const DEFAULT_SETTINGS = [
     'rate_limit_day'     => '20',
     'spam_retention_days'=> '30',
     'trash_retention_days'=> '30',
+    // WhatsApp (ABWPL API) — key is stored only in the private DB, never sent to the browser
+    'wa_enabled'         => '0',
+    'wa_base_url'        => 'https://abwpl.com/api/public',
+    'wa_api_key'         => '',
+    'wa_admin_numbers'   => '',
+    'wa_resolve_ip'      => '',
+    'wa_alert_new_lead'  => '1',
+    'wa_autoreply'       => '0',
+    'wa_autoreply_mode'  => 'text',          // text | template
+    'wa_autoreply_text'  => "Namaste {name} 🙏 Thank you for contacting Qazi Touqeer's official team. We have received your {category} inquiry and will get back to you shortly.",
+    'wa_autoreply_template' => '',
+    'wa_autoreply_params'=> '{name},{category}',
+    'wa_daily_digest'    => '1',
+    'wa_templates_cache' => '',
     'spam_keywords'      => "seo\nbacklink\nguest post\nranking\ndigital marketing\nweb design\nwebsite design\ncrypto\nbitcoin\nforex\ncasino\nbetting\nloan\nviagra\ninvestment plan\nlead generation\nsmm panel\nfollowers",
 ];
 
@@ -60,9 +74,65 @@ function db(): PDO
 function migrate(PDO $pdo): void
 {
     $v = (int)$pdo->query('PRAGMA user_version')->fetchColumn();
-    if ($v >= 1) {
-        return;
+    if ($v < 1) {
+        migrate_v1($pdo);
     }
+    if ($v < 2) {
+        migrate_v2($pdo);
+    }
+}
+
+/** v2: WhatsApp log, payments, quick replies, team roles, 2FA, response-time tracking. */
+function migrate_v2(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $ucols = array_column($pdo->query('PRAGMA table_info(users)')->fetchAll(), 'name');
+    foreach ([
+        'role' => "TEXT DEFAULT 'admin'", 'display_name' => "TEXT DEFAULT ''", 'phone' => "TEXT DEFAULT ''",
+        'twofa' => 'INTEGER DEFAULT 0', 'backup_codes' => "TEXT DEFAULT ''", 'is_active' => 'INTEGER DEFAULT 1',
+    ] as $c => $def) {
+        if (!in_array($c, $ucols, true)) {
+            $pdo->exec("ALTER TABLE users ADD COLUMN $c $def");
+        }
+    }
+    $icols = array_column($pdo->query('PRAGMA table_info(inquiries)')->fetchAll(), 'name');
+    if (!in_array('first_response_at', $icols, true)) {
+        $pdo->exec("ALTER TABLE inquiries ADD COLUMN first_response_at TEXT DEFAULT ''");
+    }
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_inq_event ON inquiries(event_date)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS wa_log (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, lead_id INTEGER DEFAULT 0,
+        phone TEXT NOT NULL, kind TEXT NOT NULL, purpose TEXT NOT NULL, body TEXT DEFAULT '',
+        ok INTEGER NOT NULL, http_code INTEGER DEFAULT 0, response TEXT DEFAULT '', actor TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_wa_lead ON wa_log(lead_id)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS payments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, lead_id INTEGER NOT NULL, amount REAL NOT NULL,
+        paid_on TEXT NOT NULL, mode TEXT DEFAULT '', reference TEXT DEFAULT '', note TEXT DEFAULT '',
+        created_at TEXT NOT NULL, actor TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_pay_lead ON payments(lead_id)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS snippets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, created_at TEXT NOT NULL)");
+    if ((int)$pdo->query('SELECT COUNT(*) FROM snippets')->fetchColumn() === 0) {
+        $ins = $pdo->prepare('INSERT INTO snippets (title, body, created_at) VALUES (:t, :b, :c)');
+        foreach ([
+            'Thanks + availability check' => "Namaste {name} 🙏\nThank you for your {category} inquiry for Qazi Touqeer. We are checking availability for {event_date} and will share details shortly.\n— Qazi Club Management",
+            'Ask event details' => "Namaste {name}, to share the best quote please send: venue & city, event timing, expected audience and any special requirements. 🎤",
+            'Quote shared' => "Hi {name}, the performance fee for your event on {event_date} ({city}) is {fee}. A 50% advance confirms the date. Shall we block it for you?",
+            'Follow-up nudge' => "Hi {name}, just following up on your {category} inquiry. Dates are filling fast — would you like us to hold {event_date}?",
+            'Booking confirmed' => "🎉 Booking confirmed! Qazi Touqeer is locked for {event_date}. Our team will coordinate the technical rider and travel. Thank you, {name}!",
+        ] as $t => $b) {
+            $ins->execute([':t' => $t, ':b' => $b, ':c' => now()]);
+        }
+    }
+    // Backfill first response time from existing activity
+    $pdo->exec("UPDATE inquiries SET first_response_at = COALESCE((SELECT MIN(a.created_at) FROM activity a
+        WHERE a.lead_id = inquiries.id AND a.actor <> 'system'), '') WHERE first_response_at = '' OR first_response_at IS NULL");
+    $pdo->exec('PRAGMA user_version = 2');
+    $pdo->commit();
+}
+
+function migrate_v1(PDO $pdo): void
+{
     $pdo->beginTransaction();
     $pdo->exec("CREATE TABLE IF NOT EXISTS inquiries (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -122,14 +192,13 @@ function migrate(PDO $pdo): void
 
 function setting(string $k): string
 {
-    static $cache = null;
-    if ($cache === null) {
-        $cache = [];
+    if (!isset($GLOBALS['_crm_settings'])) {
+        $GLOBALS['_crm_settings'] = [];
         foreach (db()->query('SELECT k, v FROM settings') as $r) {
-            $cache[$r['k']] = $r['v'];
+            $GLOBALS['_crm_settings'][$r['k']] = $r['v'];
         }
     }
-    return $cache[$k] ?? (DEFAULT_SETTINGS[$k] ?? '');
+    return $GLOBALS['_crm_settings'][$k] ?? (DEFAULT_SETTINGS[$k] ?? '');
 }
 
 function setting_int(string $k): int
@@ -141,6 +210,9 @@ function save_setting(string $k, string $v): void
 {
     $st = db()->prepare('INSERT INTO settings (k, v) VALUES (:k, :v) ON CONFLICT(k) DO UPDATE SET v = excluded.v');
     $st->execute([':k' => $k, ':v' => $v]);
+    if (isset($GLOBALS['_crm_settings'])) {
+        $GLOBALS['_crm_settings'][$k] = $v;
+    }
 }
 
 function h($s): string

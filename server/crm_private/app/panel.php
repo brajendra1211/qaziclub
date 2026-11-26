@@ -111,10 +111,10 @@ function current_user(): ?array
         || ($t - (int)($_SESSION['born'] ?? 0)) > ABSOLUTE_TIMEOUT
         || !hash_equals((string)($_SESSION['uah'] ?? ''), uah());
     if (!$expired) {
-        $st = db()->prepare('SELECT id, username, last_login_at, last_login_ip FROM users WHERE id = :id');
+        $st = db()->prepare('SELECT id, username, last_login_at, last_login_ip, role, display_name, phone, twofa, is_active FROM users WHERE id = :id');
         $st->execute([':id' => (int)$_SESSION['uid']]);
         $u = $st->fetch();
-        if ($u && hash_equals(pw_version((int)$u['id']), (string)($_SESSION['pwv'] ?? ''))) {
+        if ($u && (int)$u['is_active'] === 1 && hash_equals(pw_version((int)$u['id']), (string)($_SESSION['pwv'] ?? ''))) {
             $_SESSION['last'] = $t;
             return $u;
         }
@@ -299,31 +299,44 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=3"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=3"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=4"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=4"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
+    $admin = is_admin($user);
     $nav = [
         ['dashboard', url([]), 'Dashboard', 0],
         ['leads', url(['p' => 'leads']), 'Leads inbox', $c['inbox']],
         ['contacted', url(['p' => 'leads', 'view' => 'all', 'status' => 'contacted']), 'Contacted', $c['contacted']],
         ['followups', url(['p' => 'leads', 'view' => 'followups']), 'Follow-ups', $c['followups']],
+        ['board', url(['p' => 'board']), 'Pipeline board', 0],
+        ['calendar', url(['p' => 'calendar']), 'Calendar', 0],
         ['booked', url(['p' => 'leads', 'view' => 'booked']), 'Booked', 0],
         ['spam', url(['p' => 'leads', 'view' => 'spam']), 'Spam / junk', $c['spam']],
         ['trash', url(['p' => 'leads', 'view' => 'trash']), 'Trash', $c['trash']],
+        ['-', '', 'Manage', 0],
+        ['reports', url(['p' => 'reports']), 'Reports', 0],
+        ['team', url(['p' => 'team']), 'Team & access', 0],
         ['website', url(['p' => 'website']), 'Website hero', 0],
-        ['settings', url(['p' => 'settings']), 'Settings & spam', 0],
+        ['settings', url(['p' => 'settings']), 'Settings & WhatsApp', 0],
         ['security', url(['p' => 'security']), 'Security', 0],
     ];
     $links = '';
     foreach ($nav as [$key, $href, $label, $badge]) {
+        if ($key === '-') {
+            $links .= '<div class="nav-sep">' . h($label) . '</div>';
+            continue;
+        }
+        if (!$admin && in_array($key, ADMIN_PAGES, true)) {
+            continue;
+        }
         $links .= '<a class="nav-link' . ($active === $key ? ' active' : '') . '" href="' . h($href) . '"><span>' . h($label) . '</span>'
             . ($badge > 0 ? '<span class="badge' . ($key === 'spam' || $key === 'trash' || $key === 'contacted' ? ' badge-mute' : '') . '">' . $badge . '</span>' : '') . '</a>';
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=3"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=4"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -333,12 +346,20 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=3"></script></body></html>';
+        . '<script src="assets/panel.js?v=4"></script></body></html>';
 }
+
+require __DIR__ . '/features.php';
 
 // ================================================================ ROUTER
 $p = q('p', 'dashboard');
 $isPost = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
+
+// ---------- 2-step verification (between password and session)
+if ($p === '2fa' && empty($_SESSION['uid'])) {
+    twofa_page();
+    exit;
+}
 
 // ---------- login
 if ($p === 'login' || ($p !== 'logout' && empty($_SESSION['uid']))) {
@@ -366,18 +387,24 @@ if ($p === 'login' || ($p !== 'logout' && empty($_SESSION['uid']))) {
             flash('error', 'Invalid username or password.');
             redirect('./?p=login');
         }
+        if ((int)$u['is_active'] !== 1) {
+            audit($username, 'login_inactive');
+            flash('error', 'This account is disabled. Contact the admin.');
+            redirect('./?p=login');
+        }
         if (password_needs_rehash((string)$u['pass_hash'], pw_algo())) {
             db()->prepare('UPDATE users SET pass_hash = :h WHERE id = :id')->execute([':h' => password_hash($password, pw_algo()), ':id' => $u['id']]);
         }
-        session_regenerate_id(true);
-        $_SESSION = [
-            'uid' => (int)$u['id'], 'born' => time(), 'last' => time(), 'uah' => uah(),
-            'pwv' => pw_version((int)$u['id']), 'csrf' => bin2hex(random_bytes(32)),
-            'prev_login' => [(string)$u['last_login_at'], (string)$u['last_login_ip']],
-        ];
-        db()->prepare('UPDATE users SET last_login_at = :t, last_login_ip = :ip WHERE id = :id')->execute([':t' => now(), ':ip' => $ip, ':id' => $u['id']]);
-        audit($u['username'], 'login');
-        redirect('./');
+        if ((int)$u['twofa'] === 1 && (string)$u['phone'] !== '') {
+            session_regenerate_id(true);
+            $r = wa_otp_send((string)$u['phone'], (string)$u['username']);
+            $_SESSION = ['pending' => ['uid' => (int)$u['id'], 'at' => time(), 'sent' => time(), 'tries' => 0], 'csrf' => bin2hex(random_bytes(32))];
+            if (!$r['ok']) {
+                flash('error', 'Could not send the WhatsApp code (' . $r['error'] . '). Use a backup code.');
+            }
+            redirect('./?p=2fa');
+        }
+        complete_login($u);
     }
     $body = '<div class="auth-card"><div class="auth-lock">🔒</div><h1>QAZI CLUB CRM</h1><p class="muted">Restricted area · authorised staff only</p>'
         . '<form method="post" action="./?p=login" class="stack" autocomplete="on">' . csrf_field()
@@ -414,6 +441,11 @@ if ($isPost) {
     csrf_check();
     $do = pv('do');
     $pdo = db();
+    if ((in_array($do, ADMIN_ACTIONS, true) || ($do === 'bulk' && in_array(pv('op'), ['purge', 'block'], true))) && !is_admin($user)) {
+        flash('error', 'Only an admin can do that.');
+        redirect(back_url());
+    }
+    feat_post($do, $user, $actor); // v2 actions (redirect/exit when handled)
     switch ($do) {
 
         case 'lead_update': {
@@ -450,7 +482,14 @@ if ($isPost) {
                 log_activity($id, $actor, 'note', $note);
                 $pdo->prepare('UPDATE inquiries SET updated_at = :u WHERE id = :id')->execute([':u' => now(), ':id' => $id]);
             }
-            flash('ok', $changes || $note !== '' ? 'Lead #' . $id . ' saved.' : 'Nothing changed.');
+            if (($L['status'] === 'new' && $new['status'] !== 'new') || $note !== '') {
+                mark_first_response($id);
+            }
+            $warn = '';
+            if (in_array($new['status'], ['booked', 'negotiation'], true) && ($cl = date_clashes((string)$L['event_date'], $id))) {
+                $warn = ' ⚠ Date clash: #' . $cl[0]['id'] . ' ' . $cl[0]['name'] . ' is ' . (LEAD_STATUSES[$cl[0]['status']] ?? '') . ' on the same date.';
+            }
+            flash($warn ? 'error' : 'ok', ($changes || $note !== '' ? 'Lead #' . $id . ' saved.' : 'Nothing changed.') . $warn);
             redirect(back_url());
         }
 
@@ -460,6 +499,7 @@ if ($isPost) {
             $map = ['call' => 'Called', 'whatsapp' => 'WhatsApp sent', 'email' => 'Email sent'];
             if ($id && isset($map[$kind])) {
                 log_activity($id, $actor, 'contact', $map[$kind]);
+                mark_first_response($id);
                 $pdo->prepare("UPDATE inquiries SET status = CASE WHEN status = 'new' THEN 'contacted' ELSE status END, updated_at = :u WHERE id = :id")
                     ->execute([':u' => now(), ':id' => $id]);
                 flash('ok', $map[$kind] . ' — logged on lead #' . $id . '.');
@@ -531,6 +571,8 @@ if ($isPost) {
             } elseif ($op === 'purge') {
                 $cnt = (int)scalar("SELECT COUNT(*) FROM inquiries WHERE id IN ($in) AND (is_deleted = 1 OR status = 'spam')");
                 $pdo->exec("DELETE FROM activity WHERE lead_id IN (SELECT id FROM inquiries WHERE id IN ($in) AND (is_deleted = 1 OR status = 'spam'))");
+                $pdo->exec("DELETE FROM payments WHERE lead_id IN (SELECT id FROM inquiries WHERE id IN ($in) AND (is_deleted = 1 OR status = 'spam'))");
+                $pdo->exec("DELETE FROM wa_log WHERE lead_id IN (SELECT id FROM inquiries WHERE id IN ($in) AND (is_deleted = 1 OR status = 'spam'))");
                 $pdo->exec("DELETE FROM inquiries WHERE id IN ($in) AND (is_deleted = 1 OR status = 'spam')");
                 audit($actor, 'purge', "$cnt leads");
                 flash('ok', "$cnt lead(s) permanently deleted.");
@@ -701,6 +743,8 @@ if ($isPost) {
             $cnt = (int)scalar("SELECT COUNT(*) FROM inquiries WHERE $cond", $prm);
             backup_db('prepurge');
             $pdo->prepare("DELETE FROM activity WHERE lead_id IN (SELECT id FROM inquiries WHERE $cond)")->execute($prm);
+            $pdo->prepare("DELETE FROM payments WHERE lead_id IN (SELECT id FROM inquiries WHERE $cond)")->execute($prm);
+            $pdo->prepare("DELETE FROM wa_log WHERE lead_id IN (SELECT id FROM inquiries WHERE $cond)")->execute($prm);
             $pdo->prepare("DELETE FROM inquiries WHERE $cond")->execute($prm);
             audit($actor, 'purge_spam', "$cnt");
             flash('ok', "$cnt spam lead(s) permanently deleted (a backup was taken first).");
@@ -759,6 +803,19 @@ if ($isPost) {
     }
     flash('error', 'Unknown action.');
     redirect('./');
+}
+
+// ================================================================ ROLE GATE + v2 PAGES
+if (in_array($p, ADMIN_PAGES, true) && !is_admin($user)) {
+    flash('error', 'That page is for admins only.');
+    redirect('./');
+}
+switch ($p) {
+    case 'calendar': page_calendar($user); exit;
+    case 'board': page_board($user); exit;
+    case 'reports': page_reports($user); exit;
+    case 'team': page_team($user); exit;
+    case 'quote': page_quote($user); exit;
 }
 
 // ================================================================ CSV EXPORT
@@ -876,7 +933,9 @@ if ($p === 'dashboard') {
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'booked'])) . '"><span>Booked</span><b>' . $k['booked'] . '</b><small>' . $conv . '% conversion · ' . inr($k['won']) . '</small></a>'
         . '<div class="kpi"><span>Open pipeline</span><b>' . inr($k['pipeline']) . '</b><small>contacted → negotiation</small></div>'
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'followups'])) . '"><span>Follow-ups due</span><b>' . $k['due'] . '</b><small>today or overdue</small></a>'
+        . dash_money_kpis()
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'leads', 'view' => 'spam'])) . '"><span>Junk blocked</span><b>' . $k['spam30'] . '</b><small>last 30 days</small></a>'
+        . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'settings'])) . '#whatsapp"><span>WhatsApp</span><b>' . (wa_configured() ? '✓ On' : 'Off') . '</b><small>' . (wa_configured() ? (int)scalar("SELECT COUNT(*) FROM wa_log WHERE ok = 1 AND created_at >= :t", [':t' => today() . ' 00:00:00']) . ' sent today' : 'add API key in Settings') . '</small></a>'
         . '</div>'
         . '<div class="card"><div class="card-head"><h2>Leads per day · last 30 days</h2><span class="legend"><i class="lg-real"></i>Real <i class="lg-spam"></i>Spam</span></div>' . $svg . '</div>'
         . '<div class="grid2">'
@@ -934,7 +993,7 @@ if ($p === 'leads') {
         . '<select name="per" data-autosubmit>' . select_opts(['25' => '25 / page', '50' => '50 / page', '100' => '100 / page'], (string)$per) . '</select>'
         . '<label class="inline chk"><input type="checkbox" name="suspect" value="1"' . ($f['suspect'] ? ' checked' : '') . ' data-autosubmit> Suspicious only</label>'
         . '<button class="btn btn-sm" type="submit">Apply</button><a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'leads', 'view' => $view])) . '">Reset</a>'
-        . '<a class="btn btn-ghost btn-sm" href="' . h(url(array_merge(['p' => 'export'], $f))) . '">⬇ Export CSV</a></form>';
+        . (is_admin($user) ? '<a class="btn btn-ghost btn-sm" href="' . h(url(array_merge(['p' => 'export'], $f))) . '">⬇ Export CSV</a>' : '') . '</form>';
 
     $ops = '<option value="">Bulk action…</option><optgroup label="Set status">';
     foreach (LEAD_STATUSES as $sk => $sl) if ($sk !== 'spam') $ops .= '<option value="status:' . $sk . '">' . h($sl) . '</option>';
@@ -1066,15 +1125,18 @@ if ($p === 'lead') {
     $body = '<div class="page-head"><div><a class="muted tiny" href="' . h(url(['p' => 'leads', 'view' => $view])) . '">← Back to list</a><h1>' . h($L['name'] ?: 'Unnamed lead') . ' <span class="muted">#' . $id . '</span></h1>'
         . '<p>' . status_pill((string)$L['status']) . ' ' . priority_pill((string)$L['priority']) . ((int)$L['is_duplicate'] ? ' <span class="pill pill-mute">duplicate</span>' : '') . ((int)$L['is_deleted'] ? ' <span class="pill pill-mute">in trash</span>' : '') . '</p></div>'
         . '<div class="btn-row">' . ($newer ? '<a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'lead', 'id' => $newer, 'view' => $view])) . '">‹ Newer</a>' : '') . ($older ? '<a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'lead', 'id' => $older, 'view' => $view])) . '">Older ›</a>' : '') . '</div></div>'
-        . '<div class="contact-bar">' . $contactForms . '</div>' . $logForm
+        . '<div class="contact-bar">' . $contactForms . '<a class="btn btn-ghost" href="' . h(url(['p' => 'quote', 'id' => $id])) . '" target="_blank" rel="noopener">🧾 Quotation</a></div>' . $logForm
+        . lead_clash_html($L)
         . '<div class="lead-grid"><div>'
         . '<div class="card"><h2>Inquiry details</h2><dl class="info">' . $infoHtml . '</dl></div>'
         . '<div class="card"><h2>Message</h2><div class="message">' . (trim((string)$L['message']) !== '' ? nl2br(h($L['message'])) : '<span class="muted">No message</span>') . '</div></div>'
+        . lead_wa_card($L, $backField)
+        . lead_payments_card($L, $backField, $user)
         . $junk . '</div><div>'
         . '<div class="card"><h2>Update lead</h2><form method="post" action="./" class="stack">' . csrf_field() . $backField . '<input type="hidden" name="do" value="lead_update"><input type="hidden" name="id" value="' . $id . '">'
         . '<div class="row2"><label>Status<select name="status">' . select_opts(LEAD_STATUSES, (string)$L['status']) . '</select></label><label>Priority<select name="priority">' . select_opts(PRIORITIES, (string)$L['priority'] ?: 'normal') . '</select></label></div>'
         . '<div class="row2"><label>Follow-up date<input type="date" name="follow_up_date" value="' . h($L['follow_up_date']) . '"></label><label>Deal value (₹)<input type="number" name="deal_value" min="0" step="1" value="' . h((float)$L['deal_value'] > 0 ? (string)(0 + $L['deal_value']) : '') . '" placeholder="0"></label></div>'
-        . '<label>Assigned to<input name="assigned_to" maxlength="60" value="' . h($L['assigned_to']) . '" placeholder="Team member name"></label>'
+        . '<label>Assigned to<select name="assigned_to">' . user_options((string)$L['assigned_to']) . '</select></label>'
         . '<label>Add a note<textarea name="note" rows="3" maxlength="5000" placeholder="Call summary, quote sent, client requirement…"></textarea></label>'
         . '<div class="quick-fu"><span class="tiny muted">Quick follow-up:</span> <button type="button" class="chip" data-fu="1">Tomorrow</button><button type="button" class="chip" data-fu="3">+3 days</button><button type="button" class="chip" data-fu="7">+1 week</button><button type="button" class="chip" data-fu="0">Clear</button></div>'
         . '<button class="btn btn-gold" type="submit">Save</button></form></div>'
@@ -1126,7 +1188,9 @@ if ($p === 'settings') {
     $bk = '';
     foreach (array_slice($backups, 0, 6) as $b) $bk .= '<li class="mono tiny">' . h(basename($b)) . ' · ' . round(filesize($b) / 1024) . ' KB</li>';
     $spamCount = (int)scalar("SELECT COUNT(*) FROM inquiries WHERE status = 'spam'");
-    $body = '<div class="page-head"><div><h1>Settings &amp; spam protection</h1><p class="muted">Control alerts, junk filtering and the blocklist.</p></div></div>'
+    $body = '<div class="page-head"><div><h1>Settings</h1><p class="muted">WhatsApp, alerts, junk filtering, quick replies and the blocklist.</p></div></div>'
+        . settings_wa_card($backField)
+        . settings_snippets_card($backField)
         . '<form method="post" action="./" class="grid2">' . csrf_field() . $backField . '<input type="hidden" name="do" value="settings_save">'
         . '<div class="card"><h2>Lead alerts</h2><div class="stack">'
         . '<label>Send new-lead emails to<input type="email" name="notify_email" value="' . h(setting('notify_email')) . '"></label>'
@@ -1178,8 +1242,13 @@ if ($p === 'security') {
         . '<label>Confirm new password<input type="password" name="confirm" required minlength="12" autocomplete="new-password"></label>'
         . '<button class="btn btn-gold" type="submit">Change password</button></form></div>'
         . '<div class="card"><h2>Sessions</h2><p class="muted">Lost a phone or used a shared computer? Sign everyone else out.</p><form method="post" action="./">' . csrf_field() . $backField . '<input type="hidden" name="do" value="logout_others"><button class="btn btn-ghost">Log out all other devices</button></form>'
-        . '<h3>What protects this panel</h3><ul class="plain tiny"><li>✔ Username + hashed password (no shared PIN)</li><li>✔ 15-minute lockout after 5 failed logins</li><li>✔ Secure, HTTP-only, same-site session cookie</li><li>✔ CSRF token on every action</li><li>✔ Database stored outside the public website</li><li>✔ Every login and admin action is logged below</li></ul></div></div>'
-        . '<div class="card"><h2>Recent logins</h2><div class="table-wrap"><table><thead><tr><th>When</th><th>Result</th><th>User</th><th>IP</th><th>Device</th></tr></thead><tbody>' . ($laHtml ?: '<tr><td colspan="5" class="empty">No logins yet</td></tr>') . '</tbody></table></div></div>'
+        . '<h3>What protects this panel</h3><ul class="plain tiny"><li>✔ Username + hashed password (no shared PIN)</li><li>✔ 15-minute lockout after 5 failed logins</li><li>✔ Secure, HTTP-only, same-site session cookie</li><li>✔ CSRF token on every action</li><li>✔ Database stored outside the public website</li><li>✔ Optional 2-step login with a WhatsApp code</li><li>✔ Every login and admin action is logged</li></ul></div></div>'
+        . security_2fa_card($user, $backField);
+    if (!is_admin($user)) {
+        layout('Security', $body, 'security', $user);
+        exit;
+    }
+    $body .= '<div class="card"><h2>Recent logins</h2><div class="table-wrap"><table><thead><tr><th>When</th><th>Result</th><th>User</th><th>IP</th><th>Device</th></tr></thead><tbody>' . ($laHtml ?: '<tr><td colspan="5" class="empty">No logins yet</td></tr>') . '</tbody></table></div></div>'
         . '<div class="card"><h2>Audit log</h2><div class="table-wrap"><table><thead><tr><th>When</th><th>User</th><th>Action</th><th>Detail</th><th>IP</th></tr></thead><tbody>' . ($auHtml ?: '<tr><td colspan="5" class="empty">Nothing yet</td></tr>') . '</tbody></table></div></div>';
     layout('Security', $body, 'security', $user);
     exit;

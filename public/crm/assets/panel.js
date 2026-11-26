@@ -74,6 +74,83 @@
     });
   });
 
+  // Segmented switch (WhatsApp: Message / Template)
+  $$('[data-seg]').forEach(function (seg) {
+    var btns = $$('[data-seg-show]', seg);
+    btns.forEach(function (b) {
+      b.addEventListener('click', function () {
+        btns.forEach(function (x) {
+          x.classList.toggle('active', x === b);
+          var el = document.getElementById(x.getAttribute('data-seg-show'));
+          if (el) el.classList.toggle('hidden', x !== b);
+        });
+      });
+    });
+  });
+
+  // Quick reply → fill the message box
+  $$('select[data-fill]').forEach(function (s) {
+    s.addEventListener('change', function () {
+      var t = $(s.getAttribute('data-fill'));
+      if (t && s.value) { t.value = s.value; t.focus(); }
+    });
+  });
+
+  // Template preview
+  $$('select[data-tpl-preview]').forEach(function (s) {
+    var box = $(s.getAttribute('data-tpl-preview'));
+    var show = function () { var o = s.options[s.selectedIndex]; if (box) box.textContent = o ? (o.getAttribute('data-body') || '') : ''; };
+    s.addEventListener('change', show); show();
+  });
+
+  // Print / save quotation as PDF
+  $$('[data-print]').forEach(function (b) { b.addEventListener('click', function () { window.print(); }); });
+
+  // Pipeline board: drag & drop + dropdown move
+  var csrfEl = document.getElementById('board-csrf');
+  if (csrfEl) {
+    var moveLead = function (id, status, card, fromCol) {
+      var fd = new FormData();
+      fd.append('csrf', csrfEl.value); fd.append('do', 'board_move'); fd.append('id', id); fd.append('status', status); fd.append('ajax', '1');
+      return fetch('./', { method: 'POST', body: fd, credentials: 'same-origin' })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          if (!j.ok) throw new Error(j.msg || 'Could not move');
+          if (j.msg) window.alert(j.msg);
+          recount();
+        })
+        .catch(function (e) { if (fromCol && card) fromCol.appendChild(card); recount(); window.alert(e.message || 'Move failed'); });
+    };
+    var recount = function () {
+      $$('.kcol').forEach(function (c) { var n = $('[data-count]', c); if (n) n.textContent = $$('.kcard', c).length; });
+    };
+    var dragged = null, origin = null;
+    $$('.kcard').forEach(function (card) {
+      card.addEventListener('dragstart', function (e) { dragged = card; origin = card.parentNode; card.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', card.getAttribute('data-id')); });
+      card.addEventListener('dragend', function () { card.classList.remove('dragging'); });
+    });
+    $$('.kcol').forEach(function (col) {
+      var drop = $('.kdrop', col);
+      col.addEventListener('dragover', function (e) { e.preventDefault(); col.classList.add('over'); });
+      col.addEventListener('dragleave', function () { col.classList.remove('over'); });
+      col.addEventListener('drop', function (e) {
+        e.preventDefault(); col.classList.remove('over');
+        if (!dragged || dragged.parentNode === drop) return;
+        drop.insertBefore(dragged, drop.firstChild);
+        var sel = $('.kmove', dragged); if (sel) sel.value = col.getAttribute('data-status');
+        moveLead(dragged.getAttribute('data-id'), col.getAttribute('data-status'), dragged, origin);
+      });
+    });
+    $$('.kmove').forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        var card = sel.closest('.kcard'), from = card.parentNode;
+        var target = $('.kcol[data-status="' + sel.value + '"] .kdrop');
+        if (target) target.insertBefore(card, target.firstChild); else card.remove();
+        moveLead(sel.getAttribute('data-id'), sel.value, card, from);
+      });
+    });
+  }
+
   // Log Call / WhatsApp / Email clicks on the lead timeline (fire-and-forget)
   var logForm = $('#contactlog');
   if (logForm) {

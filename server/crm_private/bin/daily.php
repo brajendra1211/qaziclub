@@ -10,6 +10,8 @@ $sd = setting_int('spam_retention_days');
 if ($sd > 0) {
     $c = date('Y-m-d H:i:s', time() - $sd * 86400);
     $pdo->prepare("DELETE FROM activity WHERE lead_id IN (SELECT id FROM inquiries WHERE status = 'spam' AND created_at < :c)")->execute([':c' => $c]);
+    $pdo->prepare("DELETE FROM payments WHERE lead_id IN (SELECT id FROM inquiries WHERE status = 'spam' AND created_at < :c)")->execute([':c' => $c]);
+    $pdo->prepare("DELETE FROM wa_log WHERE lead_id IN (SELECT id FROM inquiries WHERE status = 'spam' AND created_at < :c)")->execute([':c' => $c]);
     $st = $pdo->prepare("DELETE FROM inquiries WHERE status = 'spam' AND created_at < :c");
     $st->execute([':c' => $c]);
     $out['spam_purged'] = $st->rowCount();
@@ -18,6 +20,8 @@ $td = setting_int('trash_retention_days');
 if ($td > 0) {
     $c = date('Y-m-d H:i:s', time() - $td * 86400);
     $pdo->prepare("DELETE FROM activity WHERE lead_id IN (SELECT id FROM inquiries WHERE is_deleted = 1 AND deleted_at <> '' AND deleted_at < :c)")->execute([':c' => $c]);
+    $pdo->prepare("DELETE FROM payments WHERE lead_id IN (SELECT id FROM inquiries WHERE is_deleted = 1 AND deleted_at <> '' AND deleted_at < :c)")->execute([':c' => $c]);
+    $pdo->prepare("DELETE FROM wa_log WHERE lead_id IN (SELECT id FROM inquiries WHERE is_deleted = 1 AND deleted_at <> '' AND deleted_at < :c)")->execute([':c' => $c]);
     $st = $pdo->prepare("DELETE FROM inquiries WHERE is_deleted = 1 AND deleted_at <> '' AND deleted_at < :c");
     $st->execute([':c' => $c]);
     $out['trash_purged'] = $st->rowCount();
