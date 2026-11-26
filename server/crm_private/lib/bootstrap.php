@@ -50,6 +50,20 @@ const DEFAULT_SETTINGS = [
     'wa_autoreply_params'=> '{name},{category}',
     'wa_daily_digest'    => '1',
     'wa_templates_cache' => '',
+    // AI website assistant (Claude API) — key stored only in the private DB
+    'ai_enabled'         => '0',
+    'ai_api_key'         => '',
+    'ai_model'           => 'claude-opus-5-5',
+    'ai_effort'          => 'low',
+    'ai_persona'         => 'Zoya',
+    'ai_greeting'        => "Namaste! 🙏 I'm Zoya, the virtual assistant for Qazi Touqeer's official team. Planning an event, checking a date or have a question? I'm here to help.",
+    'ai_chips'           => "🎤 Book Qazi for an event\n📅 Check a date\n💰 Fees & packages\n🤝 Brand collaboration\n🙋 Talk to the team",
+    'ai_rules'           => "Never quote a fixed fee or price range; say the team shares a tailored quote after understanding the event.\nNever promise a date is confirmed; availability is indicative until the team confirms and an advance is received.\nFans who just want to say hi are welcome — be warm, share social links, but don't push a booking.",
+    'ai_contact_whatsapp'=> '',
+    'ai_daily_cap'       => '400',
+    'ai_session_cap'     => '30',
+    'ai_site_knowledge'  => '',
+    'ai_site_knowledge_at' => '',
     'spam_keywords'      => "seo\nbacklink\nguest post\nranking\ndigital marketing\nweb design\nwebsite design\ncrypto\nbitcoin\nforex\ncasino\nbetting\nloan\nviagra\ninvestment plan\nlead generation\nsmm panel\nfollowers",
 ];
 
@@ -80,6 +94,37 @@ function migrate(PDO $pdo): void
     if ($v < 2) {
         migrate_v2($pdo);
     }
+    if ($v < 3) {
+        migrate_v3($pdo);
+    }
+}
+
+/** v3: AI website assistant — chat sessions, messages, knowledge base, usage. */
+function migrate_v3(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_sessions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, token_hash TEXT NOT NULL UNIQUE, created_at TEXT NOT NULL, last_at TEXT NOT NULL,
+        ip TEXT DEFAULT '', user_agent TEXT DEFAULT '', page TEXT DEFAULT '', mode TEXT DEFAULT 'bot',
+        verdict TEXT DEFAULT '', verdict_reason TEXT DEFAULT '', needs_human INTEGER DEFAULT 0, lead_id INTEGER DEFAULT 0,
+        user_msgs INTEGER DEFAULT 0, admin_unread INTEGER DEFAULT 0, is_test INTEGER DEFAULT 0,
+        system_snapshot TEXT DEFAULT '', api_history TEXT DEFAULT '[]', visitor_name TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chat_last ON chat_sessions(last_at)");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chat_ip ON chat_sessions(ip, created_at)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS chat_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id INTEGER NOT NULL, created_at TEXT NOT NULL,
+        role TEXT NOT NULL, body TEXT NOT NULL, actor TEXT DEFAULT '', meta TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_chatmsg_sess ON chat_messages(session_id, id)");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS kb_entries (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL DEFAULT 'fact', title TEXT NOT NULL, content TEXT NOT NULL,
+        enabled INTEGER DEFAULT 1, created_at TEXT NOT NULL, updated_at TEXT NOT NULL, actor TEXT DEFAULT '')");
+    $pdo->exec("CREATE TABLE IF NOT EXISTS ai_usage (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL, session_id INTEGER DEFAULT 0, model TEXT NOT NULL,
+        input_tokens INTEGER DEFAULT 0, output_tokens INTEGER DEFAULT 0, cache_read INTEGER DEFAULT 0, cache_write INTEGER DEFAULT 0,
+        stop_reason TEXT DEFAULT '', ok INTEGER DEFAULT 1, error TEXT DEFAULT '')");
+    $pdo->exec("CREATE INDEX IF NOT EXISTS ix_aiu_time ON ai_usage(created_at)");
+    $pdo->exec('PRAGMA user_version = 3');
+    $pdo->commit();
 }
 
 /** v2: WhatsApp log, payments, quick replies, team roles, 2FA, response-time tracking. */

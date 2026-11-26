@@ -47,3 +47,6 @@ server/crm_private/sessions/
 *.sqlite-*
 *.sqlite3
 crm_backups/
+
+# PHP dependencies (install with: composer install in server/crm_private)
+server/crm_private/vendor/

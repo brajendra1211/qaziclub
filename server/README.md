@@ -56,3 +56,24 @@ A lead that scores at or above the threshold (default 60, set in the panel under
 - many submissions from the same IP
 
 Tip: add a hidden `website` input to the forms in `src/` and send it in the JSON body. Bots that fill it in are caught automatically.
+
+## AI website assistant (v3)
+
+| Path | Purpose |
+|---|---|
+| `public/chat/widget.js`, `widget.css` | The chat widget (Shadow DOM). It loads on every page through `src/app/layout.js` and stays hidden until the assistant is switched on. |
+| `public/api/chat.php` | Public chat endpoint. It only accepts requests whose Origin is qaziclub.com, rate-limits each IP, enforces a daily cost cap, and supports human takeover. |
+| `server/crm_private/lib/ai.php` | Calls the Claude Messages API through the official PHP SDK, with tools (`save_lead`, `check_availability`, `handoff_to_human`, `flag_conversation`). |
+| `server/crm_private/app/ai_admin.php` | CRM pages: AI settings, knowledge/training, the test chat, and the Live chats inbox. |
+
+Setup on the server:
+
+```sh
+cd /home/qaziclub/crm_private
+composer install
+chown -R qaziclub:qaziclub .
+```
+
+Then open CRM → AI assistant, paste the Claude API key, tick "Show the assistant on the website", and click Test API.
+
+Each chat freezes its system prompt (website text plus team knowledge) when it starts. Its history is append-only, and thinking blocks are not stored between requests. Knowledge changes apply to new chats only.

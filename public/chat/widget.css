@@ -1,0 +1,58 @@
+/* QAZI CLUB — chat widget (inside Shadow DOM) */
+:host{all:initial}
+.qz{--gold:#B68938;--gold2:#D8AE56;--ink:#1B1915;--mute:#8A8377;--line:#E8E2D6;--bg:#FAF8F5;
+  font:14px/1.5 "Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;color:var(--ink);
+  position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;flex-direction:column;align-items:flex-end;gap:10px}
+.qz *{box-sizing:border-box}
+.qz{pointer-events:none}
+.qz>*{pointer-events:auto}
+[hidden]{display:none!important}
+.av{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;font-weight:900;color:#2A1E06;background:linear-gradient(135deg,#F3D084,var(--gold));flex:0 0 38px}
+.launcher{display:flex;align-items:center;gap:10px;border:0;cursor:pointer;padding:7px 18px 7px 7px;border-radius:30px;background:#17150F;color:#fff;font:700 14px inherit;font-family:inherit;box-shadow:0 10px 30px rgba(0,0,0,.28);position:relative;transition:transform .15s}
+.launcher:hover{transform:translateY(-2px)}
+.launcher.hide{display:none}
+.launcher .dot{position:absolute;top:4px;left:36px;width:12px;height:12px;border-radius:50%;background:#E5484D;border:2px solid #17150F}
+.teaser{max-width:280px;background:#fff;border:1px solid var(--line);border-radius:14px 14px 4px 14px;padding:12px 30px 12px 14px;box-shadow:0 10px 30px rgba(0,0,0,.15);position:relative;cursor:pointer;animation:pop .25s ease}
+.teaser-x{position:absolute;top:4px;right:6px;border:0;background:none;font-size:18px;color:var(--mute);cursor:pointer}
+.teaser-txt{font-size:13.5px}
+.panel{width:370px;height:min(620px,calc(100vh - 40px));background:#fff;border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.32);display:flex;flex-direction:column;overflow:hidden;animation:pop .2s ease}
+.panel header{display:flex;align-items:center;gap:10px;padding:12px 14px;background:linear-gradient(160deg,#211D14,#17150F);color:#fff}
+.who{flex:1;min-width:0;display:flex;flex-direction:column}
+.who b{font-size:15px;color:#F3D084}
+.who small{font-size:11.5px;color:#C9C1B0}
+.close{border:0;background:rgba(255,255,255,.08);color:#fff;width:32px;height:32px;border-radius:50%;font-size:20px;cursor:pointer;line-height:1}
+.log{flex:1;overflow-y:auto;padding:14px;background:var(--bg);display:flex;flex-direction:column;gap:8px}
+.msg{display:flex;flex-direction:column;max-width:86%}
+.msg .bub{padding:9px 12px;border-radius:14px;word-wrap:break-word;overflow-wrap:anywhere}
+.msg.assistant,.msg.human{align-self:flex-start}
+.msg.assistant .bub{background:#fff;border:1px solid var(--line);border-bottom-left-radius:4px}
+.msg.human .bub{background:#FFF7E6;border:1px solid #F1DDB0;border-bottom-left-radius:4px}
+.msg.user{align-self:flex-end}
+.msg.user .bub{background:var(--ink);color:#fff;border-bottom-right-radius:4px}
+.msg.note{align-self:center;max-width:92%}
+.msg.note .bub{background:transparent;color:var(--mute);font-size:12px;text-align:center;padding:2px 6px}
+.nm{font-size:11px;color:var(--gold);font-weight:700;margin:0 0 2px 4px}
+.msg a{color:var(--gold);font-weight:600}
+.msg.user a{color:#F3D084}
+.typing .bub{display:flex;gap:4px;padding:12px 14px}
+.typing i{width:7px;height:7px;border-radius:50%;background:#C9C1B0;animation:blink 1.2s infinite}
+.typing i:nth-child(2){animation-delay:.2s}.typing i:nth-child(3){animation-delay:.4s}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:0 12px 8px;background:var(--bg)}
+.chips:empty{display:none}
+.chips button{border:1px solid #E2C58A;background:#fff;color:#6B4F17;border-radius:16px;padding:6px 11px;font:600 12.5px inherit;font-family:inherit;cursor:pointer}
+.chips button:hover{background:#FBF3E1}
+.composer{display:flex;gap:8px;align-items:flex-end;padding:10px;border-top:1px solid var(--line);background:#fff}
+.composer textarea{flex:1;resize:none;border:1px solid var(--line);border-radius:12px;padding:9px 12px;font:14px inherit;font-family:inherit;min-height:40px;max-height:110px;outline:none;color:var(--ink)}
+.composer textarea:focus{border-color:var(--gold2);box-shadow:0 0 0 3px rgba(216,174,86,.25)}
+.composer button{width:42px;height:40px;border:0;border-radius:12px;background:linear-gradient(180deg,var(--gold2),var(--gold));color:#2A1E06;font-size:16px;cursor:pointer}
+footer{font-size:10.5px;color:var(--mute);text-align:center;padding:0 10px 8px;background:#fff}
+footer a{color:var(--gold)}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes blink{0%,80%,100%{opacity:.3}40%{opacity:1}}
+@media (max-width:520px){
+  .qz{right:12px;bottom:12px;left:12px;align-items:flex-end}
+  .panel{position:fixed;inset:0;width:auto;height:100%;border-radius:0}
+  .launcher .lbl{display:none}
+  .launcher{padding:7px}
+}
+@media (prefers-reduced-motion:reduce){.panel,.teaser{animation:none}.typing i{animation:none}}

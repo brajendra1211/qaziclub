@@ -236,7 +236,7 @@ function wa_admin_numbers(): array
 }
 
 /** Called after a new, non-spam lead is stored. Never throws. */
-function wa_notify_new_lead(array $L, int $id): void
+function wa_notify_new_lead(array $L, int $id, bool $allowAutoReply = true): void
 {
     if (!wa_configured()) {
         return;
@@ -258,7 +258,7 @@ function wa_notify_new_lead(array $L, int $id): void
                 wa_send_text($n, implode("\n", $lines), $id, 'alert');
             }
         }
-        if (setting('wa_autoreply') === '1' && (int)($L['spam_score'] ?? 0) < setting_int('suspect_threshold') && wa_phone_ok(wa_phone((string)($L['phone'] ?? '')))) {
+        if ($allowAutoReply && setting('wa_autoreply') === '1' && (int)($L['spam_score'] ?? 0) < setting_int('suspect_threshold') && wa_phone_ok(wa_phone((string)($L['phone'] ?? '')))) {
             $tpl = setting('wa_autoreply_template');
             if (setting('wa_autoreply_mode') === 'template' && $tpl !== '') {
                 $params = array_map(fn($x) => fill_vars(trim($x), $L), array_filter(explode(',', setting('wa_autoreply_params')), fn($x) => trim($x) !== ''));

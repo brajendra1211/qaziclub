@@ -14,7 +14,7 @@ const ADMIN_ACTIONS = [
     'test_email', 'lead_block', 'wa_settings_save', 'wa_test', 'wa_test_send', 'snippet_add', 'snippet_delete',
     'payment_delete', 'user_add', 'user_update', 'user_reset_pw', 'user_delete',
 ];
-const ADMIN_PAGES = ['website', 'settings', 'reports', 'team', 'export'];
+const ADMIN_PAGES = ['website', 'settings', 'reports', 'team', 'export', 'ai'];
 
 function is_admin(?array $u): bool
 {
@@ -756,7 +756,7 @@ function page_quote(array $user): void
     $termsHtml = implode('', array_map(fn($t) => '<li>' . h($t) . '</li>', array_filter(array_map('trim', explode("\n", $terms)))));
     audit((string)$user['username'], 'quote_view', 'lead #' . $id);
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
-        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=4"></head><body class="quote-body">'
+        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=5"></head><body class="quote-body">'
         . '<form class="quote-tools no-print" method="get" action="./"><input type="hidden" name="p" value="quote"><input type="hidden" name="id" value="' . $id . '">'
         . '<a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'lead', 'id' => $id])) . '">← Lead</a>'
         . '<label>Fee (₹)<input type="number" name="fee" min="0" step="1" value="' . h((string)(int)$fee) . '"></label>'
@@ -777,7 +777,7 @@ function page_quote(array $user): void
         . '<tr class="q-bal"><td>Balance' . ($paid > 0 ? ' due' : ' before performance') . '</td><td class="r">' . ($fee > 0 ? (inr(max(0, $fee - max($paid, $advAmt))) === '—' ? '₹0' : inr(max(0, $fee - max($paid, $advAmt)))) : '—') . '</td></tr></tfoot></table>'
         . '<section class="q-terms"><h4>Terms</h4><ol>' . $termsHtml . '</ol></section>'
         . '<footer class="q-foot"><div>For Qazi Touqeer Management<br><br><br>Authorised signatory</div><div>Accepted by client<br><br><br>Name, signature &amp; date</div></footer></main>'
-        . '<script src="assets/panel.js?v=4"></script></body></html>';
+        . '<script src="assets/panel.js?v=5"></script></body></html>';
 }
 
 // ================================================================= Settings: WhatsApp + quick replies

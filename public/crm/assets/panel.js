@@ -151,6 +151,20 @@
     });
   }
 
+  // Live chat transcript: keep scrolled to the newest message and refresh while idle
+  $$(".chat-log").forEach(function (lg) {
+    lg.scrollTop = lg.scrollHeight;
+    var sec = parseInt(lg.getAttribute("data-autorefresh") || "0", 10);
+    if (sec > 0) {
+      setInterval(function () {
+        var ta = document.querySelector(".chat-reply textarea");
+        var busy = ta && (ta.value.trim() !== "" || document.activeElement === ta);
+        var openTeach = document.querySelector(".teach[open]");
+        if (!busy && !openTeach && !document.hidden) window.location.reload();
+      }, sec * 1000);
+    }
+  });
+
   // Log Call / WhatsApp / Email clicks on the lead timeline (fire-and-forget)
   var logForm = $('#contactlog');
   if (logForm) {

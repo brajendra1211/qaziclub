@@ -115,6 +115,8 @@ export default function RootLayout({ children }) {
       </head>
       <body className="bg-background font-body-md text-body-md text-on-surface antialiased selection:bg-primary-container selection:text-on-primary-container">
         {children}
+        {/* Website AI assistant (served from public/chat, backend in public/api/chat.php) */}
+        <Script src="/chat/widget.js?v=1" strategy="afterInteractive" />
       </body>
     </html>
   );

@@ -299,8 +299,8 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=4"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=4"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=5"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=5"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
@@ -310,12 +310,14 @@ function layout(string $title, string $body, string $active, ?array $user): void
         ['leads', url(['p' => 'leads']), 'Leads inbox', $c['inbox']],
         ['contacted', url(['p' => 'leads', 'view' => 'all', 'status' => 'contacted']), 'Contacted', $c['contacted']],
         ['followups', url(['p' => 'leads', 'view' => 'followups']), 'Follow-ups', $c['followups']],
+        ['chats', url(['p' => 'chats']), 'Live chats (AI)', ai_inbox_count()],
         ['board', url(['p' => 'board']), 'Pipeline board', 0],
         ['calendar', url(['p' => 'calendar']), 'Calendar', 0],
         ['booked', url(['p' => 'leads', 'view' => 'booked']), 'Booked', 0],
         ['spam', url(['p' => 'leads', 'view' => 'spam']), 'Spam / junk', $c['spam']],
         ['trash', url(['p' => 'leads', 'view' => 'trash']), 'Trash', $c['trash']],
         ['-', '', 'Manage', 0],
+        ['ai', url(['p' => 'ai']), 'AI assistant', 0],
         ['reports', url(['p' => 'reports']), 'Reports', 0],
         ['team', url(['p' => 'team']), 'Team & access', 0],
         ['website', url(['p' => 'website']), 'Website hero', 0],
@@ -336,7 +338,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=4"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=5"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -346,10 +348,11 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=4"></script></body></html>';
+        . '<script src="assets/panel.js?v=5"></script></body></html>';
 }
 
 require __DIR__ . '/features.php';
+require __DIR__ . '/ai_admin.php';
 
 // ================================================================ ROUTER
 $p = q('p', 'dashboard');
@@ -441,11 +444,12 @@ if ($isPost) {
     csrf_check();
     $do = pv('do');
     $pdo = db();
-    if ((in_array($do, ADMIN_ACTIONS, true) || ($do === 'bulk' && in_array(pv('op'), ['purge', 'block'], true))) && !is_admin($user)) {
+    if ((in_array($do, ADMIN_ACTIONS, true) || in_array($do, AI_ADMIN_ACTIONS, true) || ($do === 'bulk' && in_array(pv('op'), ['purge', 'block'], true))) && !is_admin($user)) {
         flash('error', 'Only an admin can do that.');
         redirect(back_url());
     }
     feat_post($do, $user, $actor); // v2 actions (redirect/exit when handled)
+    ai_admin_post($do, $user, $actor); // v3 AI assistant + live chat actions
     switch ($do) {
 
         case 'lead_update': {
@@ -816,6 +820,8 @@ switch ($p) {
     case 'reports': page_reports($user); exit;
     case 'team': page_team($user); exit;
     case 'quote': page_quote($user); exit;
+    case 'ai': page_ai($user); exit;
+    case 'chats': page_chats($user); exit;
 }
 
 // ================================================================ CSV EXPORT
@@ -934,6 +940,7 @@ if ($p === 'dashboard') {
         . '<div class="kpi"><span>Open pipeline</span><b>' . inr($k['pipeline']) . '</b><small>contacted → negotiation</small></div>'
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'followups'])) . '"><span>Follow-ups due</span><b>' . $k['due'] . '</b><small>today or overdue</small></a>'
         . dash_money_kpis()
+        . ai_dash_kpi()
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'leads', 'view' => 'spam'])) . '"><span>Junk blocked</span><b>' . $k['spam30'] . '</b><small>last 30 days</small></a>'
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'settings'])) . '#whatsapp"><span>WhatsApp</span><b>' . (wa_configured() ? '✓ On' : 'Off') . '</b><small>' . (wa_configured() ? (int)scalar("SELECT COUNT(*) FROM wa_log WHERE ok = 1 AND created_at >= :t", [':t' => today() . ' 00:00:00']) . ' sent today' : 'add API key in Settings') . '</small></a>'
         . '</div>'
