@@ -195,7 +195,7 @@ function feat_post(string $do, array $user, string $actor): void
             save_setting('site_phone', $phone);
             save_setting('site_whatsapp', $wa);
             save_setting('site_email', $email);
-            foreach (['site_bar', 'site_popup', 'site_desktop_book'] as $k) save_setting($k, pv($k) === '1' ? '1' : '0');
+            foreach (['site_topbar', 'site_bar', 'site_popup', 'site_desktop_book'] as $k) save_setting($k, pv($k) === '1' ? '1' : '0');
             audit($actor, 'site_contact_save');
             flash('ok', 'Website contact buttons saved. Visitors see the change within 2 minutes.');
             redirect(back_url());
@@ -1014,7 +1014,8 @@ function site_contact_card(string $backField): string
         . '<div class="row2"><label>Call number<input name="site_phone" value="' . h(setting('site_phone')) . '" placeholder="98XXXXXXXX" inputmode="tel"></label>'
         . '<label>WhatsApp number (blank = same as call)<input name="site_whatsapp" value="' . h(setting('site_whatsapp')) . '" placeholder="98XXXXXXXX" inputmode="tel"></label></div>'
         . '<label>Email for the Email button<input type="email" name="site_email" value="' . h(setting('site_email')) . '"></label>'
-        . '<div class="row-form"><label class="inline chk"><input type="checkbox" name="site_bar" value="1"' . $chk('site_bar') . '> Mobile bottom bar</label>'
+        . '<div class="row-form"><label class="inline chk"><input type="checkbox" name="site_topbar" value="1"' . $chk('site_topbar') . '> Top contact strip (phone · email)</label>'
+        . '<label class="inline chk"><input type="checkbox" name="site_bar" value="1"' . $chk('site_bar') . '> Mobile bottom bar</label>'
         . '<label class="inline chk"><input type="checkbox" name="site_popup" value="1"' . $chk('site_popup') . '> Booking popup for “Book” links</label>'
         . '<label class="inline chk"><input type="checkbox" name="site_desktop_book" value="1"' . $chk('site_desktop_book') . '> Floating “Book Now” on desktop</label></div>'
         . '<div class="btn-row end"><button class="btn btn-gold" type="submit">Save</button></div></form></div>';

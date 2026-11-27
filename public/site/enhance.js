@@ -41,6 +41,12 @@
     st.id = 'qz-site-style';
     st.textContent = 'html.qz-has-bar body{padding-bottom:calc(68px + env(safe-area-inset-bottom))!important}'
       + '@media (min-width:769px){html.qz-has-bar body{padding-bottom:0!important}}'
+      // top contact strip: push the site's fixed header and the page down by the strip height
+      + 'html.qz-has-strip{--qz-strip:32px;--qz-strip-live:32px}'
+      + '@media (min-width:769px){html.qz-has-strip{--qz-strip:36px;--qz-strip-live:36px}}'
+      + 'html.qz-has-strip.qz-strip-away{--qz-strip-live:0px}'
+      + 'html.qz-has-strip body{padding-top:var(--qz-strip)!important}'
+      + 'html.qz-has-strip header.fixed{top:var(--qz-strip-live)!important;transition:top .28s cubic-bezier(.2,.8,.2,1),background-color .3s,box-shadow .3s!important}'
       + 'html.qz-lock,html.qz-lock body{overflow:hidden!important}'
       + 'html,body{overflow-x:clip}img,video,iframe{max-width:100%}';
     document.head.appendChild(st);
@@ -48,10 +54,29 @@
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=4"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=5"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
+    // ---------- top contact strip (phone · email; desktop adds tagline + WhatsApp). Desktop: always shown. Mobile: hides on scroll down.
+    var strip = null;
+    if (cfg.topbar && (cfg.tel || cfg.email)) {
+      strip = document.createElement('div');
+      strip.className = 'strip';
+      strip.setAttribute('role', 'region');
+      strip.setAttribute('aria-label', 'Booking contact');
+      strip.innerHTML = '<div class="sin">'
+        + '<span class="lead">Bookings</span>'
+        + (cfg.tel ? '<a href="tel:' + esc(cfg.tel) + '">' + ICON.call + '<span>' + esc(cfg.tel_display || cfg.tel) + '</span></a>' : '')
+        + (cfg.email ? '<a href="mailto:' + esc(cfg.email) + '?subject=' + encodeURIComponent('Booking inquiry — Qazi Touqeer') + '">' + ICON.mail + '<span>' + esc(cfg.email) + '</span></a>' : '')
+        + '<span class="sp"></span><span class="tag">Direct artist management · No brokers</span>'
+        + (cfg.whatsapp ? '<a class="wa" href="' + esc(cfg.whatsapp) + '" target="_blank" rel="noopener">' + ICON.wa + '<span>WhatsApp</span></a>' : '')
+        + '</div>';
+      wrap.appendChild(strip);
+      document.documentElement.classList.add('qz-has-strip');
+    }
+
     // ---------- mobile contact bar
+    var bar = null;
     if (cfg.bar) {
       // order: Call · WhatsApp · [Book Now] · Chat · Email — Book always in the middle
       var items = [];
@@ -60,7 +85,7 @@
       items.push('<button type="button" class="it" data-chat>' + ICON.chat + '<span>Chat</span></button>');
       if (cfg.email) items.push('<a class="it" href="mailto:' + esc(cfg.email) + '?subject=' + encodeURIComponent('Booking inquiry — Qazi Touqeer') + '" data-ev="email">' + ICON.mail + '<span>Email</span></a>');
       items.splice(Math.floor(items.length / 2), 0, '<button type="button" class="it book" data-book>' + ICON.book + '<span>Book Now</span></button>');
-      var bar = document.createElement('nav');
+      bar = document.createElement('nav');
       bar.className = 'bar';
       bar.setAttribute('aria-label', 'Quick contact');
       bar.innerHTML = items.join('');
@@ -68,8 +93,20 @@
       document.documentElement.classList.add('qz-has-bar');
       window.__qzBar = true;
       try { window.dispatchEvent(new Event('qz:bar')); } catch (e) {}
+    }
 
-      // hide while scrolling down (more screen for content), show on scroll up, near the top and at the end of the page
+    // ---------- one scroll handler: scrolling down hides the bottom bar (and, on phones, the top strip);
+    // scrolling up, the top of the page and the end of the page bring them back. Desktop keeps the strip.
+    if (bar || strip) {
+      var mobile = window.matchMedia('(max-width:768px)');
+      var setAway = function (away) {
+        if (bar) bar.classList.toggle('away', away);
+        if (strip) {
+          var hideStrip = away && mobile.matches;
+          strip.classList.toggle('away', hideStrip);
+          document.documentElement.classList.toggle('qz-strip-away', hideStrip);
+        }
+      };
       var lastY = window.scrollY, ticking = false;
       window.addEventListener('scroll', function () {
         if (ticking) return;
@@ -77,12 +114,14 @@
         requestAnimationFrame(function () {
           var y = window.scrollY, dy = y - lastY;
           var nearEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 80;
-          if (y < 120 || nearEnd || dy < -6) bar.classList.remove('away');
-          else if (dy > 6) bar.classList.add('away');
+          if (y < 120 || nearEnd || dy < -6) setAway(false);
+          else if (dy > 6) setAway(true);
           lastY = y;
           ticking = false;
         });
       }, { passive: true });
+      var onMq = function () { if (!mobile.matches) setAway(bar ? bar.classList.contains('away') : false); };
+      if (mobile.addEventListener) mobile.addEventListener('change', onMq);
     }
     // ---------- desktop floating Book button
     if (cfg.popup && cfg.desktop_book && !/^\/book-me(\/|$)/.test(location.pathname)) {

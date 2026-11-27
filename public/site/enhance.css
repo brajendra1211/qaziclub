@@ -78,3 +78,25 @@ input:focus,select:focus,textarea:focus{border-color:var(--gold2);box-shadow:0 0
   form{padding:14px 16px 18px}
 }
 @media (prefers-reduced-motion:reduce){.ov,.dlg{animation:none}}
+
+/* ---------- top contact strip (fixed above the site's header) */
+.strip{position:fixed;left:0;right:0;top:0;z-index:2147482980;height:32px;background:#0E0C09;border-bottom:1px solid rgba(216,174,86,.22);
+  color:#D9CFB8;font:600 12px inherit;font-family:inherit;transition:transform .28s cubic-bezier(.2,.8,.2,1)}
+.strip.away{transform:translateY(-100%)}
+.sin{height:100%;max-width:1280px;margin:0 auto;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:18px;white-space:nowrap;overflow:hidden}
+.strip a{display:inline-flex;align-items:center;gap:6px;color:#F0E4C6;text-decoration:none;min-width:0;padding:4px 0}
+.strip a span{overflow:hidden;text-overflow:ellipsis}
+.strip a:hover{color:#F3D084}
+.strip svg{width:14px;height:14px;color:var(--gold2)}
+.strip .lead,.strip .tag,.strip .sp,.strip .wa{display:none}
+.strip .wa svg{color:#4CD37A}
+@media (min-width:769px){
+  .strip{height:36px;font-size:12.5px}
+  .sin{justify-content:flex-start;gap:22px;padding:0 28px}
+  .strip .lead{display:inline;color:var(--gold2);font-weight:800;letter-spacing:.14em;text-transform:uppercase;font-size:11px}
+  .strip .sp{display:block;flex:1}
+  .strip .tag{display:inline;color:#9C9483;font-weight:500}
+  .strip .wa{display:inline-flex}
+}
+@media (max-width:360px){.strip{font-size:11px}.sin{gap:12px}}
+@media (prefers-reduced-motion:reduce){.strip{transition:none}}

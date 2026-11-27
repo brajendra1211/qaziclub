@@ -19,8 +19,12 @@ $waLink = wa_phone_ok($wa) ? 'https://wa.me/' . (strlen($wa) === 10 ? '91' . $wa
 $email = filter_var(setting('site_email'), FILTER_VALIDATE_EMAIL) ? setting('site_email') : '';
 $chat = false;
 if (setting('ai_enabled') === '1' && setting('ai_api_key') !== '') $chat = true;
+// pretty phone for display: +91 98765 43210
+$telShow = $tel === '' ? '' : (strlen($phone) === 10 ? '+91 ' . substr($phone, 0, 5) . ' ' . substr($phone, 5) : $tel);
 
 echo json_encode([
+    'topbar' => setting('site_topbar') !== '0',
+    'tel_display' => $telShow,
     'bar' => setting('site_bar') !== '0',
     'popup' => setting('site_popup') !== '0',
     'desktop_book' => setting('site_desktop_book') !== '0',

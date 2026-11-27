@@ -64,6 +64,7 @@ const DEFAULT_SETTINGS = [
     'score_ai_daily_cap' => '150',
     // Website: mobile contact bar + booking popup (edited in CRM → Website)
     'site_bar'           => '1',
+    'site_topbar'        => '1',
     'site_popup'         => '1',
     'site_desktop_book'  => '1',
     'site_phone'         => '',

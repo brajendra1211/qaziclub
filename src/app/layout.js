@@ -118,7 +118,7 @@ export default function RootLayout({ children }) {
         {/* Website AI assistant (served from public/chat, backend in public/api/chat.php) */}
         <Script src="/chat/widget.js?v=3" strategy="afterInteractive" />
         {/* Mobile contact bar + booking popup (public/site, config from public/api/site.php) */}
-        <Script src="/site/enhance.js?v=4" strategy="afterInteractive" />
+        <Script src="/site/enhance.js?v=5" strategy="afterInteractive" />
       </body>
     </html>
   );
