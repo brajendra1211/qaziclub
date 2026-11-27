@@ -39,7 +39,7 @@
     // page-level styles: room for the bar, scroll lock for the popup, no sideways scrolling on phones
     var st = document.createElement('style');
     st.id = 'qz-site-style';
-    st.textContent = 'html.qz-has-bar body{padding-bottom:calc(60px + env(safe-area-inset-bottom))!important}'
+    st.textContent = 'html.qz-has-bar body{padding-bottom:calc(68px + env(safe-area-inset-bottom))!important}'
       + '@media (min-width:769px){html.qz-has-bar body{padding-bottom:0!important}}'
       + 'html.qz-lock,html.qz-lock body{overflow:hidden!important}'
       + 'html,body{overflow-x:clip}img,video,iframe{max-width:100%}';
@@ -48,7 +48,7 @@
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=3"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=4"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
     // ---------- mobile contact bar
