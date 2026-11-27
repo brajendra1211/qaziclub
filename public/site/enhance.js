@@ -39,7 +39,7 @@
     // page-level styles: room for the bar, scroll lock for the popup, no sideways scrolling on phones
     var st = document.createElement('style');
     st.id = 'qz-site-style';
-    st.textContent = 'html.qz-has-bar body{padding-bottom:calc(78px + env(safe-area-inset-bottom))!important}'
+    st.textContent = 'html.qz-has-bar body{padding-bottom:calc(60px + env(safe-area-inset-bottom))!important}'
       + '@media (min-width:769px){html.qz-has-bar body{padding-bottom:0!important}}'
       + 'html.qz-lock,html.qz-lock body{overflow:hidden!important}'
       + 'html,body{overflow-x:clip}img,video,iframe{max-width:100%}';
@@ -48,18 +48,18 @@
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=2"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=3"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
     // ---------- mobile contact bar
     if (cfg.bar) {
+      // order: Call · WhatsApp · [Book Now] · Chat · Email — Book always in the middle
       var items = [];
       if (cfg.tel) items.push('<a class="it" href="tel:' + esc(cfg.tel) + '" data-ev="call">' + ICON.call + '<span>Call</span></a>');
       if (cfg.whatsapp) items.push('<a class="it wa" href="' + esc(cfg.whatsapp) + '" target="_blank" rel="noopener" data-ev="whatsapp">' + ICON.wa + '<span>WhatsApp</span></a>');
-      var mid = '<button type="button" class="it book" data-book>' + ICON.book + '<span>Book Now</span></button>';
-      if (items.length >= 1) items.splice(Math.ceil(items.length / 2), 0, mid); else items.push(mid);
       items.push('<button type="button" class="it" data-chat>' + ICON.chat + '<span>Chat</span></button>');
       if (cfg.email) items.push('<a class="it" href="mailto:' + esc(cfg.email) + '?subject=' + encodeURIComponent('Booking inquiry — Qazi Touqeer') + '" data-ev="email">' + ICON.mail + '<span>Email</span></a>');
+      items.splice(Math.floor(items.length / 2), 0, '<button type="button" class="it book" data-book>' + ICON.book + '<span>Book Now</span></button>');
       var bar = document.createElement('nav');
       bar.className = 'bar';
       bar.setAttribute('aria-label', 'Quick contact');
@@ -68,6 +68,21 @@
       document.documentElement.classList.add('qz-has-bar');
       window.__qzBar = true;
       try { window.dispatchEvent(new Event('qz:bar')); } catch (e) {}
+
+      // hide while scrolling down (more screen for content), show on scroll up, near the top and at the end of the page
+      var lastY = window.scrollY, ticking = false;
+      window.addEventListener('scroll', function () {
+        if (ticking) return;
+        ticking = true;
+        requestAnimationFrame(function () {
+          var y = window.scrollY, dy = y - lastY;
+          var nearEnd = window.innerHeight + y >= document.documentElement.scrollHeight - 80;
+          if (y < 120 || nearEnd || dy < -6) bar.classList.remove('away');
+          else if (dy > 6) bar.classList.add('away');
+          lastY = y;
+          ticking = false;
+        });
+      }, { passive: true });
     }
     // ---------- desktop floating Book button
     if (cfg.popup && cfg.desktop_book && !/^\/book-me(\/|$)/.test(location.pathname)) {
