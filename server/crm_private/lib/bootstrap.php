@@ -105,6 +105,61 @@ function migrate(PDO $pdo): void
     if ($v < 5) {
         migrate_v5($pdo);
     }
+    if ($v < 6) {
+        migrate_v6($pdo);
+    }
+}
+
+/** v6: permanent junk-protection counters (survive spam auto-deletion). */
+function migrate_v6(PDO $pdo): void
+{
+    $pdo->beginTransaction();
+    $pdo->exec("CREATE TABLE IF NOT EXISTS junk_stats (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (day, kind))");
+    // Seed history: the 12,739-lead bot flood removed on 26 Nov 2026, current spam leads, and junk chats.
+    $pdo->exec("INSERT OR IGNORE INTO junk_stats (day, kind, n) VALUES ('2026-11-26', 'bot_cleanup', 12739)");
+    $pdo->exec("INSERT OR IGNORE INTO junk_stats (day, kind, n)
+        SELECT substr(created_at, 1, 10), CASE WHEN source = 'AI Chat Assistant' THEN 'chat_lead_spam' ELSE 'form_spam' END, COUNT(*)
+        FROM inquiries WHERE status = 'spam' GROUP BY 1, 2");
+    $pdo->exec("INSERT OR IGNORE INTO junk_stats (day, kind, n)
+        SELECT substr(created_at, 1, 10), 'chat_flagged', COUNT(*) FROM chat_sessions WHERE is_test = 0 AND verdict <> '' GROUP BY 1");
+    $pdo->exec('PRAGMA user_version = 6');
+    $pdo->commit();
+}
+
+const JUNK_KINDS = [
+    'form_spam' => 'Website form spam (auto-detected)',
+    'rate_limited' => 'Form floods stopped at the door (rate limit)',
+    'chat_flagged' => 'Junk chats flagged by the AI',
+    'chat_junk_reply' => 'Junk/blocked chat messages answered without AI',
+    'chat_rate_limited' => 'Chat floods stopped (rate limit)',
+    'chat_lead_spam' => 'Junk leads from chat sent to Spam',
+    'manual_spam' => 'Marked spam / blocked by the team',
+    'bot_cleanup' => 'Bot flood cleaned up (26 Nov 2026)',
+];
+
+/** Count one blocked junk event. Never throws. */
+function junk_count(string $kind, int $n = 1): void
+{
+    try {
+        db()->prepare('INSERT INTO junk_stats (day, kind, n) VALUES (:d, :k, :n) ON CONFLICT(day, kind) DO UPDATE SET n = n + excluded.n')
+            ->execute([':d' => date('Y-m-d'), ':k' => $kind, ':n' => $n]);
+    } catch (Throwable $e) {
+        // counting must never break a request
+    }
+}
+
+/** Totals: ['all' => int, 'today', 'd7', 'd30', 'by_kind' => [kind => all-time n]]. */
+function junk_totals(): array
+{
+    $pdo = db();
+    $sum = function (string $since) use ($pdo): int {
+        $st = $pdo->prepare('SELECT COALESCE(SUM(n), 0) FROM junk_stats WHERE day >= :d');
+        $st->execute([':d' => $since]);
+        return (int)$st->fetchColumn();
+    };
+    $by = [];
+    foreach ($pdo->query('SELECT kind, SUM(n) n FROM junk_stats GROUP BY kind ORDER BY n DESC') as $r) $by[$r['kind']] = (int)$r['n'];
+    return ['all' => array_sum($by), 'today' => $sum(date('Y-m-d')), 'd7' => $sum(date('Y-m-d', strtotime('-6 days'))), 'd30' => $sum(date('Y-m-d', strtotime('-29 days'))), 'by_kind' => $by];
 }
 
 /** v5: lead scoring (Hot / Warm / Cold). */

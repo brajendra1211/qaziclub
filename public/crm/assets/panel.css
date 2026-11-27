@@ -431,3 +431,13 @@ dl.info-tight{grid-template-columns:110px 1fr;gap:7px 10px;font-size:13px}
 .score-parts{list-style:none;padding:0;margin:8px 0 0;font-size:12.5px}
 .score-parts li{display:flex;justify-content:space-between;gap:10px;padding:3px 0;border-bottom:1px solid var(--line2)}
 .score-chip{min-width:42px;height:34px;border-radius:9px;display:grid;place-items:center;font-weight:900}
+
+/* ===================== v6: junk protection report ===================== */
+.kpi-shield{background:linear-gradient(160deg,#EAF7EF,#fff);border-color:#BFE3CD}
+.kpi-shield b{color:#155C3B}
+.shield-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-bottom:14px}
+.shield-kpis>div{background:#F3FAF5;border:1px solid #D6EEDD;border-radius:10px;padding:10px 12px}
+.shield-kpis span{display:block;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mute)}
+.shield-kpis b{font-size:22px;color:#155C3B}
+.shield-card .barlist li{grid-template-columns:minmax(0,1fr) 120px 60px}
+@media (max-width:640px){.shield-kpis{grid-template-columns:repeat(2,1fr)}}

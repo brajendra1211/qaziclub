@@ -583,6 +583,7 @@ function ai_exec_tool(string $name, array $in, array &$sess): array
                 return ['ok' => true, 'note' => 'The team has been alerted and will join this chat or reply on WhatsApp shortly.'];
             case 'flag_conversation':
                 $v = in_array($in['verdict'] ?? '', AI_JUNK_VERDICTS, true) ? $in['verdict'] : 'junk';
+                if (empty($sess['is_test']) && (string)$sess['verdict'] === '') junk_count('chat_flagged');
                 chat_session_set($sess, ['verdict' => $v, 'verdict_reason' => mb_substr((string)($in['reason'] ?? ''), 0, 300)]);
                 if ((int)$sess['lead_id'] > 0 && empty($sess['is_test'])) {
                     db()->prepare("UPDATE inquiries SET status = 'spam', updated_at = :t WHERE id = :id AND status IN ('new','spam')")->execute([':t' => now(), ':id' => $sess['lead_id']]);
@@ -711,6 +712,7 @@ function ai_tool_save_lead(array $in, array &$sess): array
             ':score' => $score, ':reasons' => implode("\n", $why), ':dup' => $dup ? 1 : 0, ':ua' => (string)$sess['user_agent'], ':ref' => 'chat #' . (int)$sess['id'],
         ]);
         $id = (int)$pdo->lastInsertId();
+        if ($isSpam) junk_count('chat_lead_spam');
         log_activity($id, 'ai-assistant', 'created', 'Lead captured by the website AI assistant (chat #' . (int)$sess['id'] . '). AI verdict: ' . $quality . ($qreason ? ' — ' . $qreason : '') . '. Junk score ' . $score . ($isSpam ? ' → Spam' : ''));
         chat_session_set($sess, ['lead_id' => $id, 'visitor_name' => $name]);
         if (!$isSpam) {

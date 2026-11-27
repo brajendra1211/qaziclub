@@ -185,11 +185,13 @@ try {
     $recent = (int)rows_ai("SELECT COUNT(*) c FROM chat_messages m JOIN chat_sessions s ON s.id = m.session_id
         WHERE s.ip = :ip AND m.role = 'user' AND m.created_at >= :t", [':ip' => $ip, ':t' => date('Y-m-d H:i:s', time() - 600)])[0]['c'];
     if ($recent >= 25) {
+        junk_count('chat_rate_limited');
         jout(['error' => 'You are sending messages too quickly. Please wait a few minutes.'], 429);
     }
     if (!$sess) {
         $todaySess = (int)rows_ai('SELECT COUNT(*) c FROM chat_sessions WHERE ip = :ip AND created_at >= :t', [':ip' => $ip, ':t' => date('Y-m-d') . ' 00:00:00'])[0]['c'];
         if ($todaySess >= 15) {
+            junk_count('chat_rate_limited');
             jout(['error' => 'Too many new chats from your network today. Please use the booking form.'], 429);
         }
         $token = bin2hex(random_bytes(24));
@@ -215,6 +217,7 @@ try {
     $canned = '';
     $blocked = (int)rows_ai("SELECT COUNT(*) c FROM blocklist WHERE kind = 'ip' AND value = :ip", [':ip' => $ip])[0]['c'] > 0;
     if ($blocked || in_array($sess['verdict'], AI_JUNK_VERDICTS, true)) {
+        junk_count('chat_junk_reply');
         $canned = 'Thanks for reaching out. For bookings, please use the form at https://qaziclub.com/book-me/ and our team will get in touch.';
     } elseif ((int)$sess['user_msgs'] > max(5, setting_int('ai_session_cap')) || ai_calls_today() >= max(10, setting_int('ai_daily_cap'))) {
         $canned = "Thanks! To take this forward quickly, please share your details on the booking form at https://qaziclub.com/book-me/" . ($wa ? " or message us on WhatsApp: $wa" : '') . '.';

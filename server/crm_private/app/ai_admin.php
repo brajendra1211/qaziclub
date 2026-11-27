@@ -233,6 +233,7 @@ function ai_admin_post(string $do, array $user, string $actor): void
                 if ((string)$s['ip'] !== '') {
                     $pdo->prepare('INSERT OR IGNORE INTO blocklist (kind, value, note, created_at) VALUES (:k, :v, :n, :t)')->execute([':k' => 'ip', ':v' => $s['ip'], ':n' => 'From website chat #' . $sid, ':t' => now()]);
                 }
+                if ((string)$s['verdict'] === '') junk_count('manual_spam');
                 chat_session_set($s, ['verdict' => 'junk', 'verdict_reason' => 'Blocked by ' . $actor, 'needs_human' => 0, 'admin_unread' => 0]);
                 if ((int)$s['lead_id'] > 0) {
                     $pdo->prepare("UPDATE inquiries SET status = 'spam', updated_at = :t WHERE id = :id")->execute([':t' => now(), ':id' => $s['lead_id']]);
@@ -243,6 +244,7 @@ function ai_admin_post(string $do, array $user, string $actor): void
             } else {
                 $op = pv('op');
                 if ($op === 'junk') {
+                    if ((string)$s['verdict'] === '') junk_count('manual_spam');
                     chat_session_set($s, ['verdict' => 'junk', 'verdict_reason' => 'Marked by ' . $actor, 'needs_human' => 0, 'admin_unread' => 0]);
                     if ((int)$s['lead_id'] > 0) {
                         $pdo->prepare("UPDATE inquiries SET status = 'spam', updated_at = :t WHERE id = :id")->execute([':t' => now(), ':id' => $s['lead_id']]);

@@ -104,6 +104,7 @@ try {
     $rl->execute([':ip' => $ip, ':s1' => date('Y-m-d H:i:s', time() - 3600), ':s24' => date('Y-m-d H:i:s', time() - 86400)]);
     $rc = $rl->fetch() ?: [];
     if ((int)($rc['h1'] ?? 0) >= max(1, setting_int('rate_limit_hour')) || (int)($rc['h24'] ?? 0) >= max(1, setting_int('rate_limit_day'))) {
+        junk_count('rate_limited');
         out(['success' => false, 'error' => 'Too many requests from your network. Please try again later or WhatsApp us.'], 429);
     }
 
@@ -134,6 +135,7 @@ try {
         ':score' => $score, ':reasons' => implode("\n", $reasons), ':dup' => $dup ? 1 : 0, ':ua' => $ua, ':ref' => $referer,
     ]);
     $id = (int)$pdo->lastInsertId();
+    if ($isSpam) junk_count('form_spam');
     log_activity($id, 'system', 'created', 'Lead received via "' . $L['source'] . '" — junk score ' . $score . ($isSpam ? ' → moved to Spam' : ''));
 
     // ---- Reply to the visitor first (same response for spam and real leads so bots learn nothing)

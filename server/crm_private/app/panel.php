@@ -304,8 +304,8 @@ function layout(string $title, string $body, string $active, ?array $user): void
     if (!$user) {
         echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
             . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-            . '<link rel="stylesheet" href="assets/panel.css?v=7"></head><body class="auth-body">' . $flash . $body
-            . '<script src="assets/panel.js?v=7"></script></body></html>';
+            . '<link rel="stylesheet" href="assets/panel.css?v=8"></head><body class="auth-body">' . $flash . $body
+            . '<script src="assets/panel.js?v=8"></script></body></html>';
         return;
     }
     $c = sidebar_counts();
@@ -343,7 +343,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
     }
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         . '<meta name="robots" content="noindex, nofollow"><title>' . h($title) . ' · QAZI CLUB CRM</title>'
-        . '<link rel="stylesheet" href="assets/panel.css?v=7"></head><body>'
+        . '<link rel="stylesheet" href="assets/panel.css?v=8"></head><body>'
         . '<div class="shell"><aside class="side" id="side"><div class="brand"><div class="brand-mark">Q</div><div><div class="brand-name">QAZI CLUB</div><div class="brand-sub">Artist CRM</div></div></div>'
         . '<nav>' . $links . '</nav>'
         . '<div class="side-foot"><a href="https://qaziclub.com/" target="_blank" rel="noopener">View website ↗</a></div></aside>'
@@ -353,7 +353,7 @@ function layout(string $title, string $body, string $active, ?array $user): void
         . '<div class="top-user"><span class="muted">' . h($user['username']) . '</span>'
         . '<form method="post" action="./?p=logout">' . csrf_field() . '<button class="btn btn-ghost btn-sm" type="submit">Log out</button></form></div></header>'
         . '<main class="content">' . $flash . $body . '</main></div></div>'
-        . '<script src="assets/panel.js?v=7"></script></body></html>';
+        . '<script src="assets/panel.js?v=8"></script></body></html>';
 }
 
 require __DIR__ . '/features.php';
@@ -532,6 +532,7 @@ if ($isPost) {
                 $pdo->prepare("UPDATE inquiries SET status = 'spam', updated_at = :u WHERE id = :id")->execute([':u' => now(), ':id' => $id]);
                 log_activity($id, $actor, 'spam', 'Sender blocked (' . implode(', ', $added) . ') and moved to Spam');
                 audit($actor, 'block_sender', 'lead #' . $id);
+                if ($L['status'] !== 'spam') junk_count('manual_spam');
                 flash('ok', 'Sender of lead #' . $id . ' blocked. Future submissions from them go straight to Spam.');
             }
             redirect(back_url());
@@ -561,6 +562,10 @@ if ($isPost) {
             $t = now();
             if (str_starts_with($op, 'status:') && isset(LEAD_STATUSES[substr($op, 7)])) {
                 $s = substr($op, 7);
+                if ($s === 'spam') {
+                    $newSpam = (int)scalar("SELECT COUNT(*) FROM inquiries WHERE id IN ($in) AND status <> 'spam'");
+                    if ($newSpam > 0) junk_count('manual_spam', $newSpam);
+                }
                 $pdo->prepare("UPDATE inquiries SET status = :s, updated_at = :t WHERE id IN ($in)")->execute([':s' => $s, ':t' => $t]);
                 foreach ($ids as $i) log_activity($i, $actor, 'update', 'Status → ' . LEAD_STATUSES[$s] . ' (bulk)');
                 flash('ok', "$n lead(s) set to " . LEAD_STATUSES[$s] . '.');
@@ -593,6 +598,8 @@ if ($isPost) {
                         if ($v !== '') $ins->execute([':k' => $k, ':v' => $v, ':n' => 'Bulk block lead #' . $L['id'], ':t' => $t]);
                     }
                 }
+                $newSpam = (int)scalar("SELECT COUNT(*) FROM inquiries WHERE id IN ($in) AND status <> 'spam'");
+                if ($newSpam > 0) junk_count('manual_spam', $newSpam);
                 $pdo->exec("UPDATE inquiries SET status = 'spam', updated_at = '$t' WHERE id IN ($in)");
                 audit($actor, 'bulk_block', "$n leads");
                 flash('ok', "$n sender(s) blocked and moved to Spam.");
@@ -948,7 +955,7 @@ if ($p === 'dashboard') {
         . '<a class="kpi" href="' . h(url(['p' => 'leads', 'view' => 'all', 'temp' => 'hot', 'sort' => 'hot'])) . '"><span>🔥 Hot leads</span><b>' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'hot'") . '</b><small>' . (int)scalar("SELECT COUNT(*) FROM inquiries WHERE is_deleted = 0 AND lead_temp = 'warm'") . ' warm · act on these first</small></a>'
         . dash_money_kpis()
         . ai_dash_kpi()
-        . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'leads', 'view' => 'spam'])) . '"><span>Junk blocked</span><b>' . $k['spam30'] . '</b><small>last 30 days</small></a>'
+        . (function () { $j = junk_totals(); return '<a class="kpi kpi-shield" href="' . h(url(['p' => 'leads', 'view' => 'spam'])) . '"><span>🛡 Total junk blocked</span><b>' . number_format($j['all']) . '</b><small>' . number_format($j['today']) . ' today · ' . number_format($j['d30']) . ' in 30 days</small></a>'; })()
         . '<a class="kpi kpi-mute" href="' . h(url(['p' => 'settings'])) . '#whatsapp"><span>WhatsApp</span><b>' . (wa_configured() ? '✓ On' : 'Off') . '</b><small>' . (wa_configured() ? (int)scalar("SELECT COUNT(*) FROM wa_log WHERE ok = 1 AND created_at >= :t", [':t' => today() . ' 00:00:00']) . ' sent today' : 'add API key in Settings') . '</small></a>'
         . '</div>'
         . '<div class="card"><div class="card-head"><h2>Leads per day · last 30 days</h2><span class="legend"><i class="lg-real"></i>Real <i class="lg-spam"></i>Spam</span></div>' . $svg . '</div>'
@@ -1059,7 +1066,7 @@ if ($p === 'leads') {
         $pager .= '</nav>';
     }
     $titles = ['inbox' => 'Leads inbox', 'followups' => 'Follow-ups', 'booked' => 'Booked events', 'all' => 'All leads', 'spam' => 'Spam / junk', 'trash' => 'Trash'];
-    $hint = $view === 'spam' ? '<p class="muted">Leads with a junk score ≥ ' . setting_int('spam_threshold') . ' land here automatically and do not send email alerts. Spam is auto-deleted after ' . setting_int('spam_retention_days') . ' days. Hover a score to see why.</p>'
+    $hint = $view === 'spam' ? junk_report_card() . '<p class="muted">Leads with a junk score ≥ ' . setting_int('spam_threshold') . ' land here automatically and do not send email alerts. Spam is auto-deleted after ' . setting_int('spam_retention_days') . ' days. Hover a score to see why.</p>'
         : ($view === 'trash' ? '<p class="muted">Trashed leads are permanently deleted after ' . setting_int('trash_retention_days') . ' days.</p>' : '');
     $heading = $f['status'] !== '' && isset(LEAD_STATUSES[$f['status']]) ? LEAD_STATUSES[$f['status']] . ' leads' : $titles[$view];
     $body = '<div class="page-head"><div><h1>' . h($heading) . '</h1><p class="muted">' . $total . ' lead(s)' . ($f['q'] !== '' ? ' matching “' . h($f['q']) . '”' : '') . '</p></div></div>' . $hint

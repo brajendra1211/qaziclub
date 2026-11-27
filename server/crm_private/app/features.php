@@ -780,7 +780,7 @@ function page_quote(array $user): void
     $termsHtml = implode('', array_map(fn($t) => '<li>' . h($t) . '</li>', array_filter(array_map('trim', explode("\n", $terms)))));
     audit((string)$user['username'], 'quote_view', 'lead #' . $id);
     echo '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">'
-        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=7"></head><body class="quote-body">'
+        . '<title>Quotation ' . h($qno) . ' — ' . h($L['name']) . '</title><link rel="stylesheet" href="assets/panel.css?v=8"></head><body class="quote-body">'
         . '<form class="quote-tools no-print" method="get" action="./"><input type="hidden" name="p" value="quote"><input type="hidden" name="id" value="' . $id . '">'
         . '<a class="btn btn-ghost btn-sm" href="' . h(url(['p' => 'lead', 'id' => $id])) . '">← Lead</a>'
         . '<label>Fee (₹)<input type="number" name="fee" min="0" step="1" value="' . h((string)(int)$fee) . '"></label>'
@@ -801,7 +801,7 @@ function page_quote(array $user): void
         . '<tr class="q-bal"><td>Balance' . ($paid > 0 ? ' due' : ' before performance') . '</td><td class="r">' . ($fee > 0 ? (inr(max(0, $fee - max($paid, $advAmt))) === '—' ? '₹0' : inr(max(0, $fee - max($paid, $advAmt)))) : '—') . '</td></tr></tfoot></table>'
         . '<section class="q-terms"><h4>Terms</h4><ol>' . $termsHtml . '</ol></section>'
         . '<footer class="q-foot"><div>For Qazi Touqeer Management<br><br><br>Authorised signatory</div><div>Accepted by client<br><br><br>Name, signature &amp; date</div></footer></main>'
-        . '<script src="assets/panel.js?v=7"></script></body></html>';
+        . '<script src="assets/panel.js?v=8"></script></body></html>';
 }
 
 // ================================================================= Settings: WhatsApp + quick replies
@@ -951,4 +951,37 @@ function dash_hot_card(): string
         . '<a class="tiny" href="' . h(url(['p' => 'leads', 'view' => 'all', 'sort' => 'hot'])) . '">All by score →</a>'
         . ($admin ? '<form method="post" action="./" data-confirm="Score all open leads now (uses a little AI)?">' . csrf_field() . '<input type="hidden" name="back" value="./"><input type="hidden" name="do" value="score_all"><button class="btn btn-ghost btn-sm">↻ Score all</button></form>' : '')
         . '</div></div><ul class="mini-list">' . ($li ?: '<li class="muted empty">No hot or warm leads yet — scores appear as leads are checked.</li>') . '</ul></div>';
+}
+
+// ================================================================= Junk protection report
+function junk_report_card(): string
+{
+    $j = junk_totals();
+    $rows = '';
+    $max = max(1, ...array_values($j['by_kind'] ?: [1]));
+    foreach ($j['by_kind'] as $k => $n) {
+        $rows .= '<li><span>' . h(JUNK_KINDS[$k] ?? $k) . '</span><progress max="' . $max . '" value="' . $n . '"></progress><b>' . number_format($n) . '</b></li>';
+    }
+    // last 30 days, per day (SVG bars)
+    $days = [];
+    for ($i = 29; $i >= 0; $i--) $days[date('Y-m-d', strtotime("-$i day"))] = 0;
+    foreach (rows("SELECT day, SUM(n) n FROM junk_stats WHERE day >= :d AND kind <> 'bot_cleanup' GROUP BY day", [':d' => array_key_first($days)]) as $r) {
+        if (isset($days[$r['day']])) $days[$r['day']] = (int)$r['n'];
+    }
+    $mx = max(1, ...array_values($days));
+    $svg = '<svg class="chart" viewBox="0 0 620 120" role="img" aria-label="Junk blocked per day, last 30 days">';
+    $i = 0;
+    foreach ($days as $d => $n) {
+        $x = 10 + $i * 20;
+        $hgt = round($n / $mx * 90, 1);
+        $svg .= '<g><title>' . h(date('d M', strtotime($d)) . ': ' . $n . ' blocked') . '</title><rect class="bar-spam" x="' . $x . '" y="' . (100 - $hgt) . '" width="14" height="' . max($hgt, $n ? 2 : 0) . '" rx="2"/></g>';
+        if ($i % 5 === 0 || $i === 29) $svg .= '<text class="axis" x="' . ($x + 7) . '" y="116" text-anchor="middle">' . date('d M', strtotime($d)) . '</text>';
+        $i++;
+    }
+    $svg .= '</svg>';
+    return '<div class="card shield-card"><div class="card-head"><h2>🛡 Junk protection report</h2><span class="tiny muted">counts are kept even after spam is auto-deleted</span></div>'
+        . '<div class="shield-kpis"><div><span>All time</span><b>' . number_format($j['all']) . '</b></div><div><span>Today</span><b>' . number_format($j['today']) . '</b></div>'
+        . '<div><span>Last 7 days</span><b>' . number_format($j['d7']) . '</b></div><div><span>Last 30 days</span><b>' . number_format($j['d30']) . '</b></div></div>'
+        . '<div class="grid2"><div><h3>What was blocked</h3><ul class="barlist">' . ($rows ?: '<li class="muted">Nothing yet</li>') . '</ul></div>'
+        . '<div><h3>Per day · last 30 days (excl. the one-time cleanup)</h3>' . $svg . '</div></div></div>';
 }
