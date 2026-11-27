@@ -1203,6 +1203,7 @@ if ($p === 'website') {
     $slideOpts = '';
     foreach (array_values($hero['slides'] ?? []) as $i => $s) $slideOpts .= '<option value="' . $i . '">Replace image of slide ' . ($i + 1) . ' — ' . h(mb_substr((string)($s['caption'] ?? ''), 0, 40)) . '</option>';
     $body = '<div class="page-head"><div><h1>Website hero</h1><p class="muted">Edit the homepage headline and slider. Changes go live immediately.</p></div><a class="btn btn-ghost" href="https://qaziclub.com/" target="_blank" rel="noopener">Open website ↗</a></div>'
+        . site_contact_card($backField)
         . '<div class="card"><h2>Upload a new slide image</h2><form method="post" action="./" enctype="multipart/form-data" class="row-form">' . csrf_field() . $backField . '<input type="hidden" name="do" value="hero_upload">'
         . '<select name="slide"><option value="new">Add as a new slide</option>' . $slideOpts . '</select><input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/avif" required><button class="btn" type="submit">Upload</button></form><p class="tiny muted">JPG, PNG, WEBP or AVIF · max 8 MB · files are verified as real images.</p></div>'
         . '<form method="post" action="./" class="stack">' . csrf_field() . $backField . '<input type="hidden" name="do" value="hero_save">'

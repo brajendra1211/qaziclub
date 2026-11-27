@@ -12,7 +12,7 @@ const BOARD_COLUMNS = ['new', 'contacted', 'follow_up', 'negotiation', 'booked']
 const ADMIN_ACTIONS = [
     'hero_save', 'hero_upload', 'settings_save', 'block_add', 'block_remove', 'rescore_all', 'purge_spam', 'backup_now',
     'test_email', 'lead_block', 'wa_settings_save', 'wa_test', 'wa_test_send', 'snippet_add', 'snippet_delete',
-    'payment_delete', 'user_add', 'user_update', 'user_reset_pw', 'user_delete', 'score_all',
+    'payment_delete', 'user_add', 'user_update', 'user_reset_pw', 'user_delete', 'score_all', 'site_contact_save',
 ];
 const ADMIN_PAGES = ['website', 'settings', 'reports', 'team', 'export', 'ai'];
 
@@ -184,6 +184,22 @@ function feat_post(string $do, array $user, string $actor): void
     $pdo = db();
     $uid = (int)$user['id'];
     switch ($do) {
+
+        case 'site_contact_save': {
+            $phone = phone_digits(pv('site_phone'));
+            $wa = phone_digits(pv('site_whatsapp'));
+            $email = pv('site_email');
+            if ($phone !== '' && (strlen($phone) < 8 || strlen($phone) > 15)) { flash('error', 'Phone number looks invalid.'); redirect(back_url()); }
+            if ($wa !== '' && !wa_phone_ok(wa_phone($wa))) { flash('error', 'WhatsApp number looks invalid.'); redirect(back_url()); }
+            if ($email !== '' && !filter_var($email, FILTER_VALIDATE_EMAIL)) { flash('error', 'Email looks invalid.'); redirect(back_url()); }
+            save_setting('site_phone', $phone);
+            save_setting('site_whatsapp', $wa);
+            save_setting('site_email', $email);
+            foreach (['site_bar', 'site_popup', 'site_desktop_book'] as $k) save_setting($k, pv($k) === '1' ? '1' : '0');
+            audit($actor, 'site_contact_save');
+            flash('ok', 'Website contact buttons saved. Visitors see the change within 2 minutes.');
+            redirect(back_url());
+        }
 
         case 'lead_rescore_ai': {
             $id = (int)pv('id');
@@ -984,4 +1000,22 @@ function junk_report_card(): string
         . '<div><span>Last 7 days</span><b>' . number_format($j['d7']) . '</b></div><div><span>Last 30 days</span><b>' . number_format($j['d30']) . '</b></div></div>'
         . '<div class="grid2"><div><h3>What was blocked</h3><ul class="barlist">' . ($rows ?: '<li class="muted">Nothing yet</li>') . '</ul></div>'
         . '<div><h3>Per day · last 30 days (excl. the one-time cleanup)</h3>' . $svg . '</div></div></div>';
+}
+
+// ================================================================= Website: mobile contact bar + booking popup
+function site_contact_card(string $backField): string
+{
+    $chk = fn($k) => setting($k) !== '0' ? ' checked' : '';
+    $miss = (setting('site_phone') === '' && setting('site_whatsapp') === '') ? '<div class="alert alert-warn">Add a phone and/or WhatsApp number — until then the <b>Call</b> and <b>WhatsApp</b> buttons stay hidden on the website.</div>' : '';
+    return '<div class="card"><h2>📱 Mobile contact bar &amp; booking popup</h2>'
+        . '<p class="tiny muted">On phones a bar sits at the bottom of every page: <b>Call · Book Now · WhatsApp · Chat · Email</b>. Every “Book” link or button on the site opens a quick booking form in a popup (leads land in the CRM with source “Booking Popup”).</p>'
+        . $miss
+        . '<form method="post" action="./" class="stack">' . csrf_field() . $backField . '<input type="hidden" name="do" value="site_contact_save">'
+        . '<div class="row2"><label>Call number<input name="site_phone" value="' . h(setting('site_phone')) . '" placeholder="98XXXXXXXX" inputmode="tel"></label>'
+        . '<label>WhatsApp number (blank = same as call)<input name="site_whatsapp" value="' . h(setting('site_whatsapp')) . '" placeholder="98XXXXXXXX" inputmode="tel"></label></div>'
+        . '<label>Email for the Email button<input type="email" name="site_email" value="' . h(setting('site_email')) . '"></label>'
+        . '<div class="row-form"><label class="inline chk"><input type="checkbox" name="site_bar" value="1"' . $chk('site_bar') . '> Mobile bottom bar</label>'
+        . '<label class="inline chk"><input type="checkbox" name="site_popup" value="1"' . $chk('site_popup') . '> Booking popup for “Book” links</label>'
+        . '<label class="inline chk"><input type="checkbox" name="site_desktop_book" value="1"' . $chk('site_desktop_book') . '> Floating “Book Now” on desktop</label></div>'
+        . '<div class="btn-row end"><button class="btn btn-gold" type="submit">Save</button></div></form></div>';
 }

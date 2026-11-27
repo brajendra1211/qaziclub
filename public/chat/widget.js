@@ -77,7 +77,7 @@
     var initial = (cfg.persona || 'A').charAt(0).toUpperCase();
 
     root.innerHTML =
-      '<link rel="stylesheet" href="/chat/widget.css?v=2">' +
+      '<link rel="stylesheet" href="/chat/widget.css?v=3">' +
       '<div class="qz">' +
       '  <div class="teaser" hidden><button class="teaser-x" aria-label="Dismiss">×</button><div class="teaser-txt"></div></div>' +
       '  <button class="launcher" aria-label="Chat with ' + esc(cfg.persona) + '"><span class="av">' + esc(initial) + '</span><span class="lbl">Chat with us</span><span class="dot" hidden></span></button>' +
@@ -202,6 +202,13 @@
     ta.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(ta.value); } });
     ta.addEventListener('input', function () { ta.style.height = ''; ta.style.height = Math.min(ta.scrollHeight, 110) + 'px'; });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !panel.hidden) closePanel(); });
+
+    // Public API for the site's contact bar ("Chat" button) — and hide our own launcher on phones when the bar is shown
+    window.qzChat = { open: openPanel, close: closePanel };
+    var qzBox = $('.qz');
+    var syncBar = function () { qzBox.classList.toggle('with-bar', !!window.__qzBar); };
+    syncBar();
+    window.addEventListener('qz:bar', syncBar);
 
     loadHistory();
     if (store.token) pollTimer = setInterval(poll, 4000);

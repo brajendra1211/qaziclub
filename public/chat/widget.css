@@ -56,3 +56,5 @@ footer a{color:var(--gold)}
   .launcher{padding:7px}
 }
 @media (prefers-reduced-motion:reduce){.panel,.teaser{animation:none}.typing i{animation:none}}
+/* the site's mobile contact bar has a Chat button — hide our launcher/teaser there */
+@media (max-width:768px){.qz.with-bar .launcher,.qz.with-bar .teaser{display:none!important}}

@@ -61,7 +61,14 @@ const DEFAULT_SETTINGS = [
     'ai_rules'           => "Never quote a fixed fee or price range; say the team shares a tailored quote after understanding the event.\nNever promise a date is confirmed; availability is indicative until the team confirms and an advance is received.\nFans who just want to say hi are welcome — be warm, share social links, but don't push a booking.",
     'ai_contact_whatsapp'=> '',
     'chat_takeback_secs' => '60',            // AI answers if the team hasn't replied within this many seconds (0 = never)
-    'score_ai_daily_cap' => '150',           // max AI lead-scoring calls per day (rules always run)
+    'score_ai_daily_cap' => '150',
+    // Website: mobile contact bar + booking popup (edited in CRM → Website)
+    'site_bar'           => '1',
+    'site_popup'         => '1',
+    'site_desktop_book'  => '1',
+    'site_phone'         => '',
+    'site_whatsapp'      => '',
+    'site_email'         => 'qazi@artistarena.in',           // max AI lead-scoring calls per day (rules always run)
     'ai_daily_cap'       => '400',
     'ai_session_cap'     => '30',
     'ai_site_knowledge'  => '',
