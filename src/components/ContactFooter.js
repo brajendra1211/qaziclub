@@ -152,6 +152,7 @@ export default function ContactFooter() {
         <div className="pt-6 text-center text-xs text-[#7A7469] space-y-1">
           <p>© 2026 QAZI Live Worldwide. All performance rights reserved.</p>
           <p className="text-[11px] text-[#9C9487]">Official Portal for Qazi Touqeer — Global Artist Management</p>
+          <p className="text-[11px] text-[#9C9487] pt-1">Developed by <span className="font-semibold text-[#B68938]">Urgent IT Solution</span></p>
         </div>
       </div>
 

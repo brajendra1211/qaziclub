@@ -35,6 +35,28 @@
     .then(function (c) { cfg = c || {}; init(); })
     .catch(function () { cfg = { bar: true, popup: true, desktop_book: true, categories: [] }; init(); });
 
+  // "Developed by Urgent IT Solution" under the footer copyright. The footer is React-rendered
+  // (and on some pages client-only), so re-add the line whenever React re-renders it.
+  function footerCredit() {
+    var busy = false;
+    function add() {
+      busy = false;
+      var f = document.querySelector('footer');
+      if (!f || /Urgent IT Solution/.test(f.textContent)) return;
+      var ps = f.querySelectorAll('p'), anchor = null;
+      for (var i = 0; i < ps.length; i++) if (/rights reserved|Artist Management/i.test(ps[i].textContent)) anchor = ps[i];
+      var p = document.createElement('p');
+      p.setAttribute('data-qz-credit', '');
+      p.style.cssText = 'font-size:11px;color:#9C9487;padding-top:4px;margin:0;text-align:center';
+      p.innerHTML = 'Developed by <span style="font-weight:600;color:#B68938">Urgent IT Solution</span>';
+      if (anchor) anchor.parentNode.insertBefore(p, anchor.nextSibling); else f.appendChild(p);
+    }
+    add();
+    if (window.MutationObserver) new MutationObserver(function () {
+      if (!busy) { busy = true; setTimeout(add, 150); }
+    }).observe(document.body, { childList: true, subtree: true });
+  }
+
   function init() {
     // page-level styles: room for the bar, scroll lock for the popup, no sideways scrolling on phones
     var st = document.createElement('style');
@@ -53,11 +75,12 @@
       + 'html,body{overflow-x:clip}img,video,iframe{max-width:100%}';
     document.head.appendChild(st);
     document.documentElement.classList.add('qz-site');
+    footerCredit();
     var host = document.createElement('div');
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=7"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=8"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
     // ---------- top contact strip (phone · email; desktop adds tagline + WhatsApp). Desktop: always shown. Mobile: hides on scroll down.
