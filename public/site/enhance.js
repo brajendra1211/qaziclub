@@ -47,14 +47,17 @@
       + 'html.qz-has-strip.qz-strip-away{--qz-strip-live:0px}'
       + 'html.qz-has-strip body{padding-top:var(--qz-strip)!important}'
       + 'html.qz-has-strip header.fixed{top:var(--qz-strip-live)!important;transition:top .28s cubic-bezier(.2,.8,.2,1),background-color .3s,box-shadow .3s!important}'
+      // desktop: give the footer room so the floating Quick Booking / Chat buttons never cover the copyright lines
+      + '@media (min-width:769px){html.qz-site footer{padding-bottom:88px!important}}'
       + 'html.qz-lock,html.qz-lock body{overflow:hidden!important}'
       + 'html,body{overflow-x:clip}img,video,iframe{max-width:100%}';
     document.head.appendChild(st);
+    document.documentElement.classList.add('qz-site');
     var host = document.createElement('div');
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=5"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=7"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
     // ---------- top contact strip (phone · email; desktop adds tagline + WhatsApp). Desktop: always shown. Mobile: hides on scroll down.
@@ -84,7 +87,7 @@
       if (cfg.whatsapp) items.push('<a class="it wa" href="' + esc(cfg.whatsapp) + '" target="_blank" rel="noopener" data-ev="whatsapp">' + ICON.wa + '<span>WhatsApp</span></a>');
       items.push('<button type="button" class="it" data-chat>' + ICON.chat + '<span>Chat</span></button>');
       if (cfg.email) items.push('<a class="it" href="mailto:' + esc(cfg.email) + '?subject=' + encodeURIComponent('Booking inquiry — Qazi Touqeer') + '" data-ev="email">' + ICON.mail + '<span>Email</span></a>');
-      items.splice(Math.floor(items.length / 2), 0, '<button type="button" class="it book" data-book>' + ICON.book + '<span>Book Now</span></button>');
+      items.splice(Math.floor(items.length / 2), 0, '<button type="button" class="it book" data-book><span>Quick Booking</span></button>');
       bar = document.createElement('nav');
       bar.className = 'bar';
       bar.setAttribute('aria-label', 'Quick contact');
@@ -127,7 +130,7 @@
     if (cfg.popup && cfg.desktop_book && !/^\/book-me(\/|$)/.test(location.pathname)) {
       var fab = document.createElement('button');
       fab.type = 'button'; fab.className = 'fab'; fab.setAttribute('data-book', '');
-      fab.innerHTML = ICON.book + '<span>Book Now</span>';
+      fab.innerHTML = '<span>Quick Booking</span>';
       wrap.appendChild(fab);
     }
 
@@ -176,18 +179,19 @@
     m.hidden = true;
     m.innerHTML =
       '<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="qsb-title">' +
-      '  <header><div><h2 id="qsb-title">Book Qazi Touqeer</h2><p>Direct artist management · no brokers · reply on WhatsApp</p></div><button type="button" class="x" data-close aria-label="Close">' + ICON.close + '</button></header>' +
+      '  <header><div><h2 id="qsb-title">Quick Booking</h2><p>Qazi Touqeer · direct artist management · reply on WhatsApp</p></div><button type="button" class="x" data-close aria-label="Close">' + ICON.close + '</button></header>' +
       '  <form novalidate>' +
-      '    <div class="chips" role="radiogroup" aria-label="Event type"></div>' +
+      '    <div class="cgroup"><div class="clabel">Select event type <b>*</b></div>' +
+      '    <div class="chips" role="radiogroup" aria-label="Event type" aria-required="true"></div></div>' +
       '    <label class="catlbl">Event type<select name="category" required><option value="">Choose…</option>' + cats + '</select></label>' +
       '    <div class="row"><label>Event date<input type="date" name="event_date" min="' + today() + '"></label><label>City / venue<input name="city" autocomplete="address-level2" placeholder="e.g. Jaipur"></label></div>' +
       '    <div class="row"><label>Audience<select name="expected_guests"><option value="">Select</option><option>Under 300</option><option>300 – 1,000</option><option>1,000 – 5,000</option><option>5,000+</option></select></label><label>Organisation<input name="org_name" autocomplete="organization" placeholder="College / company / family"></label></div>' +
-      '    <label>Your name<input name="name" required autocomplete="name" placeholder="Full name"></label>' +
-      '    <div class="row"><label>WhatsApp / phone<input name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"></label><label>Email (optional)<input name="email" type="email" autocomplete="email" placeholder="you@email.com"></label></div>' +
+      '    <label><span>Your name <b class="req">*</b></span><input name="name" required autocomplete="name" placeholder="Full name"></label>' +
+      '    <div class="row"><label><span>WhatsApp / phone <b class="req">*</b></span><input name="phone" type="tel" required inputmode="tel" autocomplete="tel" placeholder="98XXXXXXXX"></label><label>Email (optional)<input name="email" type="email" autocomplete="email" placeholder="you@email.com"></label></div>' +
       '    <label>Anything else? (optional)<textarea name="message" rows="2" placeholder="Slot, duration, special requests…"></textarea></label>' +
       '    <label class="hp" aria-hidden="true">Website<input name="website" tabindex="-1" autocomplete="off"></label>' +
       '    <p class="err" role="alert" hidden></p>' +
-      '    <button type="submit" class="go">' + ICON.book + '<span>Send booking request</span></button>' +
+      '    <button type="submit" class="go"><span>Send booking request</span></button>' +
       '    <p class="fine">We reply within a few hours. Your details are used only to respond to this booking.</p>' +
       '  </form>' +
       '  <div class="done" hidden><div class="ok">' + ICON.tick + '</div><h3>Request received!</h3><p>Our team will contact you on WhatsApp / phone shortly with availability and a tailored quote.</p><div class="acts"></div></div>' +
@@ -199,7 +203,7 @@
       var b = document.createElement('button');
       b.type = 'button'; b.className = 'chip'; b.textContent = c.replace(' & Endorsements', '').replace(' & Live Shows', '').replace('Royal Milestones & VIP', 'Wedding / Sangeet').replace('Meet Qazi in Person', 'Meet Qazi');
       b.setAttribute('data-v', c);
-      b.addEventListener('click', function () { sel.value = c; syncChips(); });
+      b.addEventListener('click', function () { sel.value = c; syncChips(); clearBad(chips); });
       chips.appendChild(b);
     });
     // chips replace the dropdown (shorter form); the select stays as the value holder
@@ -218,8 +222,28 @@
         if (e.shiftKey && act === first) { e.preventDefault(); last.focus(); } else if (!e.shiftKey && act === last) { e.preventDefault(); first.focus(); }
       }
     });
-    m.querySelector('form').addEventListener('submit', submit);
+    var form = m.querySelector('form');
+    form.addEventListener('submit', submit);
+    // typing in / changing a field clears its red error
+    form.addEventListener('input', function (e) { if (e.target.classList && e.target.classList.contains('bad')) clearBad(e.target); });
+    form.addEventListener('change', function (e) { if (e.target.classList && e.target.classList.contains('bad')) clearBad(e.target); });
     return m;
+  }
+
+  // ---------- inline field errors: red outline + message right under the field, scroll to the first one
+  function markBad(el, msg) {
+    el.classList.remove('shake'); void el.offsetWidth; el.classList.add('bad', 'shake');
+    el.setAttribute('aria-invalid', 'true');
+    var holder = el.classList.contains('chips') ? el.parentNode : el.parentNode;
+    var fe = holder.querySelector('.fe');
+    if (!fe) { fe = document.createElement('div'); fe.className = 'fe'; fe.setAttribute('role', 'alert'); holder.appendChild(fe); }
+    fe.textContent = msg;
+  }
+  function clearBad(el) {
+    el.classList.remove('bad', 'shake');
+    el.removeAttribute('aria-invalid');
+    var fe = el.parentNode && el.parentNode.querySelector('.fe');
+    if (fe) fe.remove();
   }
 
   function openBooking(cat) {
@@ -248,14 +272,25 @@
     var f = e.target, err = f.querySelector('.err'), btn = f.querySelector('.go');
     var v = function (n) { var x = f.elements.namedItem(n); return (x && x.value || '').trim(); };
     var digits = v('phone').replace(/\D/g, '');
-    var msg = '';
-    if (!v('category')) msg = 'Please tap the type of event at the top.';
-    else if (v('name').length < 2) msg = 'Please enter your name.';
-    else if (!(digits.length === 10 && /^[6-9]/.test(digits)) && !(v('phone').charAt(0) === '+' && digits.length >= 8 && digits.length <= 15) && !(digits.length === 12 && digits.indexOf('91') === 0)) msg = 'Please enter a valid WhatsApp / phone number.';
-    else if (v('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('email'))) msg = 'Please check the email address.';
-    else if (v('event_date') && v('event_date') < today()) msg = 'The event date is in the past.';
-    if (msg) { err.textContent = msg; err.hidden = false; return; }
+    var el = function (n) { return f.elements.namedItem(n); };
+    var chipsBox = f.querySelector('.chips');
+    var bad = [];
+    // check every field, mark all problems in red, scroll to the first one
+    if (!v('category')) bad.push([chipsBox.hidden ? el('category') : chipsBox, '👆 Please select the type of event']);
+    if (v('event_date') && v('event_date') < today()) bad.push([el('event_date'), 'This date is in the past']);
+    if (v('name').length < 2) bad.push([el('name'), 'Please enter your name']);
+    if (!(digits.length === 10 && /^[6-9]/.test(digits)) && !(v('phone').charAt(0) === '+' && digits.length >= 8 && digits.length <= 15) && !(digits.length === 12 && digits.indexOf('91') === 0)) {
+      bad.push([el('phone'), digits.length ? 'Enter a valid 10-digit mobile number' : 'Please enter your WhatsApp / phone number']);
+    }
+    if (v('email') && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(v('email'))) bad.push([el('email'), 'Please check the email address']);
     err.hidden = true;
+    if (bad.length) {
+      bad.forEach(function (b) { markBad(b[0], b[1]); });
+      var first = bad[0][0];
+      try { first.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (x) { first.scrollIntoView(); }
+      setTimeout(function () { var t = first.classList.contains('chips') ? first.querySelector('.chip') : first; if (t && t.focus) t.focus({ preventScroll: true }); }, 350);
+      return;
+    }
     btn.disabled = true; btn.querySelector('span').textContent = 'Sending…';
     var payload = {
       source: 'Booking Popup: ' + v('category'), category: v('category'), name: v('name'), phone: v('phone'), email: v('email'),

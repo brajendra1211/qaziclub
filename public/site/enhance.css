@@ -100,3 +100,31 @@ input:focus,select:focus,textarea:focus{border-color:var(--gold2);box-shadow:0 0
 }
 @media (max-width:360px){.strip{font-size:11px}.sin{gap:12px}}
 @media (prefers-reduced-motion:reduce){.strip{transition:none}}
+
+/* ===== v6: no overlap in the 5-button bar, "Quick Booking" pill without icon ===== */
+.it{min-width:0;overflow:hidden}
+.it span{display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.it.book{flex:0 0 auto;max-width:44%;padding:0 16px;font-size:12.5px;letter-spacing:.02em}
+.it.book span{white-space:nowrap}
+@media (max-width:360px){.it span{font-size:9.5px}.it.book{padding:0 12px;font-size:11.5px}}
+.fab{padding:13px 24px}
+
+/* ===== booking form: clear required markers + red inline errors ===== */
+.clabel{font-size:12px;font-weight:700;color:#524E46;margin:0 0 7px}
+.clabel b,.req{color:#C0392B;font-weight:800}
+.cgroup{display:flex;flex-direction:column}
+.chips{padding:2px;border-radius:14px;transition:background .2s,box-shadow .2s}
+.chips.bad{background:#FFF1F0;box-shadow:0 0 0 2px #E5484D;padding:8px}
+.chips.bad .chip{border-color:#F2A9A4}
+input.bad,select.bad,textarea.bad{border-color:#E5484D!important;background:#FFF6F5;box-shadow:0 0 0 3px rgba(229,72,77,.15)}
+.fe{color:#C0392B;font-size:12.5px;font-weight:700;margin-top:6px;line-height:1.35}
+.shake{animation:qshake .38s ease}
+@keyframes qshake{0%,100%{transform:translateX(0)}20%{transform:translateX(-6px)}40%{transform:translateX(6px)}60%{transform:translateX(-4px)}80%{transform:translateX(4px)}}
+@media (prefers-reduced-motion:reduce){.shake{animation:none}}
+
+/* v7: full "WhatsApp" label fits next to the pill */
+.bar{gap:2px;padding-left:4px;padding-right:4px}
+.it{padding:0 1px}
+.it span{font-size:10px;letter-spacing:0}
+.it.book{max-width:40%;padding:0 14px}
+.it.book span{font-size:12.5px;letter-spacing:.01em}
