@@ -385,9 +385,73 @@ function now(): string
     return date('Y-m-d H:i:s');
 }
 
+/**
+ * The visitor's real IP. Behind Cloudflare, REMOTE_ADDR is a Cloudflare edge IP, so we use the
+ * CF-Connecting-IP header — but only when the request really comes from a Cloudflare range
+ * (otherwise anyone could fake the header to dodge rate limits and blocks).
+ */
 function client_ip(): string
 {
-    return (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    static $ip = null;
+    if ($ip !== null) return $ip;
+    $remote = (string)($_SERVER['REMOTE_ADDR'] ?? '0.0.0.0');
+    $cf = trim((string)($_SERVER['HTTP_CF_CONNECTING_IP'] ?? ''));
+    $ip = ($cf !== '' && filter_var($cf, FILTER_VALIDATE_IP) && is_cloudflare_ip($remote)) ? $cf : $remote;
+    return $ip;
+}
+
+/** Cloudflare edge ranges: refreshed monthly into data/cf_ips.txt (bin/geo_update.php); built-in list as fallback. */
+function cloudflare_ranges(): array
+{
+    static $ranges = null;
+    if ($ranges !== null) return $ranges;
+    $f = CRM_DATA . '/cf_ips.txt';
+    $list = is_file($f) ? array_values(array_filter(array_map('trim', file($f) ?: []), fn($l) => str_contains($l, '/'))) : [];
+    if (count($list) < 10) {
+        $list = ['173.245.48.0/20', '103.21.244.0/22', '103.22.200.0/22', '103.31.4.0/22', '141.101.64.0/18', '108.162.192.0/18', '190.93.240.0/20',
+            '188.114.96.0/20', '197.234.240.0/22', '198.41.128.0/17', '162.158.0.0/15', '104.16.0.0/13', '104.24.0.0/14', '172.64.0.0/13', '131.0.72.0/22',
+            '2400:cb00::/32', '2606:4700::/32', '2803:f800::/32', '2405:b500::/32', '2405:8100::/32', '2a06:98c0::/29', '2c0f:f248::/32'];
+    }
+    return $ranges = $list;
+}
+
+function is_cloudflare_ip(string $ip): bool
+{
+    foreach (cloudflare_ranges() as $cidr) {
+        if (ip_in_cidr($ip, $cidr)) return true;
+    }
+    return false;
+}
+
+function ip_in_cidr(string $ip, string $cidr): bool
+{
+    [$net, $bits] = array_pad(explode('/', $cidr, 2), 2, null);
+    $a = @inet_pton($ip);
+    $b = @inet_pton((string)$net);
+    if ($a === false || $b === false || strlen($a) !== strlen($b)) return false;
+    $bits = $bits === null ? strlen($a) * 8 : (int)$bits;
+    $bytes = intdiv($bits, 8);
+    $rem = $bits % 8;
+    if ($bytes > 0 && substr($a, 0, $bytes) !== substr($b, 0, $bytes)) return false;
+    if ($rem === 0) return true;
+    $mask = chr((0xFF << (8 - $rem)) & 0xFF);
+    return ((ord($a[$bytes]) & ord($mask)) === (ord($b[$bytes]) & ord($mask)));
+}
+
+/** Refresh Cloudflare's published IP ranges (called by the monthly cron). */
+function cloudflare_ranges_update(): string
+{
+    $all = [];
+    foreach (['https://www.cloudflare.com/ips-v4', 'https://www.cloudflare.com/ips-v6'] as $u) {
+        $ch = curl_init($u);
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_FAILONERROR => true]);
+        $txt = curl_exec($ch);
+        curl_close($ch);
+        foreach (preg_split('/\s+/', (string)$txt) as $l) if (preg_match('~^[0-9a-f:.]+/\d+$~i', $l)) $all[] = $l;
+    }
+    if (count($all) < 10) return 'cloudflare ranges: download failed (kept old list)';
+    file_put_contents(CRM_DATA . '/cf_ips.txt', implode("\n", $all) . "\n");
+    return 'cloudflare ranges: ' . count($all) . ' saved';
 }
 
 function phone_digits(string $p): string
