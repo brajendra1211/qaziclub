@@ -80,7 +80,7 @@
     host.id = 'qz-site-root';
     document.body.appendChild(host);
     root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=8"><div class="qs"></div>';
+    root.innerHTML = '<link rel="stylesheet" href="/site/enhance.css?v=9"><div class="qs"></div>';
     var wrap = root.querySelector('.qs');
 
     // ---------- top contact strip (phone · email; desktop adds tagline + WhatsApp). Desktop: always shown. Mobile: hides on scroll down.
